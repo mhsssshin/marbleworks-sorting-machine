@@ -9,7 +9,7 @@ it runs so every color lands in its own bin.
   synthesised at runtime — no audio or texture assets), CrazyGames HTML5 SDK v3.
 - **Physics:** custom deterministic 60 Hz fixed-timestep rigid bodies (circle–segment, circle–circle,
   curved chutes) with a spatial hash grid; same seed = same result, for fair daily challenges.
-- **Content:** 80 hand-authored levels across 5 chapters, 12 part types, co-op-free single bundle.
+- **Content:** 80 hand-authored levels across 5 chapters and 12 part types, in a single self-contained bundle.
 - **Rating / platform target:** PEGI 3, initial download ≤ 1.5 MB, 200 marbles at 60 fps.
 
 > Status: **specification only.** This repository currently holds the product requirements

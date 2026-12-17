@@ -12,8 +12,42 @@ it runs so every color lands in its own bin.
 - **Content:** 80 hand-authored levels across 5 chapters and 12 part types, in a single self-contained bundle.
 - **Rating / platform target:** PEGI 3, initial download ≤ 1.5 MB, 200 marbles at 60 fps.
 
-> Status: **specification only.** This repository currently holds the product requirements
-> document; the game source has not been written or submitted to the CrazyGames portal yet.
+> Status: **playable 1.0 build.** All 80 levels, the Machine of the Day, the workshop, the gallery and the
+> CrazyGames SDK v3 integration are in. Store covers and preview videos are still open, and the game has not been
+> submitted to the portal yet (see [`IMPROVEMENTS.md`](IMPROVEMENTS.md)).
+
+## Run it
+
+```bash
+npm install
+npm run dev          # development server
+npm run build        # one self-contained dist/index.html, ready to upload
+npm test             # physics determinism, scoring, save migration, layout, proof of all 80 levels
+npx playwright install chromium   # once
+npm run test:e2e     # plays the built file on five desktop and phone viewports
+npm run verify       # all of the above
+npm run levels       # re-prove changed levels after editing scripts/level_specs.ts
+```
+
+Controls: drag parts from the tray, tap a selected part (or wheel, `R`, `Q`, two fingers) to turn it, `Del` removes, `Z` undoes,
+`Space` pours, `T` tinkers, `F` doubles the speed, `P` / `Esc` pauses, `M` mutes.
+
+### How levels are made
+
+`scripts/level_specs.ts` holds the 80 layouts, one line each. `npm run levels` searches for a machine that sorts at least
+99 % with a part to spare, using the real simulation, and writes it to `src/game/data/levels.json` next to the level. A layout
+without such a machine is reported as unsolved, the unit tests replay every solution, and the same solutions feed the
+in-game hints. After changing physics or parts, delete `scripts/.solved/` and run it again.
+
+### Where the build differs from the PRD
+
+- Levels live in one `levels.json` instead of 80 files.
+- Tinker Kit goes from 2 to 6 charges, because the PRD lists four price steps for three steps of effect.
+- The funnel calms and straightens marbles instead of hard-limiting them to 3 per second, which would overflow at 6 poured per second.
+- The magnet is pulled below gravity vertically, so marbles cannot hang in it for ever.
+- `gameplayStart` fires when the build screen opens, not at the first `POUR`, because building is gameplay.
+- Saves are `v: 2`; the PRD's `v: 1` schema is migrated.
+- Daily results are kept as a local best. There is no global ranking, and part skins are not in yet.
 
 ## Core loop
 
@@ -49,3 +83,7 @@ plus a seeded `Machine of the Day` that plays the same for everyone.
 | §8 Milestones | M1 physics toy → M5 SDK and QA hardening (about 17 days solo) |
 | §9 QA risk checklist | CrazyGames rejection risks and pre-submission checks, plus quality upgrades for Full Launch |
 | §10 Metrics | CTR, D1 retention, playtime targets and how they are measured |
+
+## Credits
+
+Code, art and sound are original and generated at runtime. Fonts: Lilita One and Nunito (SIL Open Font License), subset to Latin and inlined.

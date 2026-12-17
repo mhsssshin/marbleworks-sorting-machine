@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Marbleworks - The Sorting Machine</title>
+<meta name="description" content="Build a marble sorting machine, pour the marbles and rescue it while it runs.">
+<style>
+#boot{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;background:radial-gradient(circle at 20% 0,#c99862,#6b4a2f);color:#fff3d0;font:800 18px sans-serif;z-index:9}
+#boot i{width:64px;height:64px;border-radius:50%;border:10px dashed #e9bf5c;animation:b 2.4s linear infinite}@keyframes b{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="probe"></div>
+<div id="ui"></div>
+<div id="boot"><i></i><span>Oiling the gears</span></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

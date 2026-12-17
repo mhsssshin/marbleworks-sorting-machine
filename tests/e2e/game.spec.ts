@@ -1,0 +1,362 @@
+import { expect, Page, test } from '@playwright/test';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const PAGE = pathToFileURL(resolve('dist/index.html')).href;
+interface State {
+  mode: string; level: number; parts: { x: number; y: number; r: number }[]; tinkers: number; tinkerMode: boolean; paused: boolean; sorted: number;
+  spilled: number; total: number; stars: number | null; rate: number; sol: [string, number, number, number, number][]; marbles: number; saves: number;
+}
+type Mw = {
+  state(): State; toScreen(x: number, y: number): [number, number]; go(id: number): void; solve(): void; advance(n: number): void;
+  setParts(p: unknown[]): void; save(): { coins: number; stars: Record<string, number>; daily: { rate: number; claimed: string } };
+};
+declare const __mw: Mw;
+
+const MOCK = `
+  window.sdkLog = [];
+  const log = (n) => () => { window.sdkLog.push(n); };
+  const store = JSON.parse(sessionStorage.getItem('cloud') || '{}');
+  window.CrazyGames = { SDK: {
+    environment: 'local', init: async () => log('init')(),
+    game: { loadingStart: log('loadingStart'), loadingStop: log('loadingStop'), gameplayStart: log('gameplayStart'), gameplayStop: log('gameplayStop'), happytime: log('happytime'), settings: {} },
+    ad: { hasAdblock: async () => false, requestAd: (type, cb) => {
+      window.sdkLog.push('ad:' + type);
+      if (window.adMode === 'error') return setTimeout(() => cb.adError({ code: 'unfilled' }), 20);
+      cb.adStarted(); setTimeout(() => cb.adFinished(), 60);
+    } },
+    data: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; sessionStorage.setItem('cloud', JSON.stringify(store)); } },
+    user: { systemInfo: { locale: 'en-US' } },
+  } };`;
+
+async function open(page: Page, sdk: 'offline' | 'mock' = 'offline', query = '?e2e&lang=en'): Promise<string[]> {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.route(/^https?:/, (r) => (sdk === 'mock' && r.request().url().includes('crazygames-sdk-v3') ? r.fulfill({ contentType: 'text/javascript', body: MOCK }) : r.abort()));
+  await page.goto(PAGE + query);
+  await page.waitForSelector('#build');
+  return errors;
+}
+const state = (page: Page): Promise<State> => page.evaluate(() => __mw.state());
+const sdkLog = (page: Page): Promise<string[]> => page.evaluate(() => (window as unknown as { sdkLog: string[] }).sdkLog);
+
+/** Every visible HUD block, the board and all buttons: on screen and not on top of each other. */
+async function noOverlap(page: Page): Promise<void> {
+  const problems = await page.evaluate(() => {
+    const out: string[] = [];
+    const b = (__mw.state() as unknown as { layout: { board: { x: number; y: number; w: number; h: number } } }).layout.board;
+    const rects: [string, number, number, number, number][] = [['board', b.x, b.y, b.x + b.w, b.y + b.h]];
+    const add = (n: string, e: Element): void => {
+      const r = e.getBoundingClientRect();
+      if (r.width) rects.push([n, r.left, r.top, r.right, r.bottom]);
+    };
+    for (const s of ['#pause', '#title', '#stats', '#mute', '#tray']) add(s, document.querySelector(s)!);
+    document.querySelectorAll('#actions button').forEach((e) => add('#' + e.id, e));
+    for (const r of rects) if (r[1] < -0.5 || r[2] < -0.5 || r[3] > innerWidth + 0.5 || r[4] > innerHeight + 0.5) out.push(r[0] + ' is cut off');
+    for (let i = 0; i < rects.length; i++)
+      for (let j = i + 1; j < rects.length; j++) {
+        const [p, q] = [rects[i], rects[j]];
+        if (p[1] < q[3] - 1 && q[1] < p[3] - 1 && p[2] < q[4] - 1 && q[2] < p[4] - 1) out.push(p[0] + ' overlaps ' + q[0]);
+      }
+    const tray = document.querySelector('#tray')!.getBoundingClientRect();
+    document.querySelectorAll('#tray .item').forEach((e) => {
+      const r = e.getBoundingClientRect();
+      if (r.left < tray.left || r.right > tray.right || r.top < tray.top || r.bottom > tray.bottom) out.push('tray item outside the tray');
+    });
+    for (const s of ['#title b', '#title span', '#clock', '#rateText']) {
+      const e = document.querySelector(s)!;
+      if (e.scrollWidth > e.clientWidth + 1) out.push(s + ' text is cut: ' + e.textContent);
+    }
+    const card = document.querySelector('#stats')!;
+    if (card.scrollHeight > card.clientHeight + 1) out.push('stats card overflows');
+    return out;
+  });
+  expect(problems).toEqual([]);
+}
+
+async function dragPart(page: Page, key: string, wx: number, wy: number): Promise<void> {
+  const from = (await page.locator(`[data-part=${key}]`).boundingBox())!;
+  const to = await page.evaluate(([x, y]) => __mw.toScreen(x * 24, y * 24), [wx, wy]);
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to[0]) / 2, (from.y + to[1]) / 2, { steps: 4 });
+  await page.mouse.move(to[0], to[1], { steps: 6 });
+  await page.mouse.up();
+}
+
+test('title, level 1 by hand, pour, clear, next level', async ({ page }) => {
+  const errors = await open(page);
+  // the machine behind the title is already sorting
+  const s0 = await state(page);
+  expect(s0.mode).toBe('title');
+  expect(s0.marbles).toBeGreaterThan(3);
+  await expect.poll(async () => (await state(page)).sorted).toBeGreaterThan(s0.sorted);
+  await expect(page.locator('#titleScreen button')).toHaveCount(2); // BUILD and the settings cog
+
+  await page.click('#build');
+  expect((await state(page)).level).toBe(1);
+  await expect(page.locator('#hand')).toBeVisible();
+  await expect(page.locator('#pour')).toBeDisabled();
+  await noOverlap(page);
+
+  // a careless drop near the middle still lands on the ghost
+  await dragPart(page, 'ramp', 14, 15);
+  const s1 = await state(page);
+  expect(s1.parts.map((p) => [p.x, p.y, p.r])).toEqual([s1.sol[0].slice(2)]);
+  await page.click('#pour');
+  expect((await state(page)).mode).toBe('run');
+  await noOverlap(page);
+  await expect(page.locator('#result')).toBeVisible({ timeout: 20000 });
+  const s2 = await state(page);
+  expect(s2.rate).toBe(1);
+  expect(s2.stars).toBe(3);
+
+  await page.click('#next');
+  expect((await state(page)).level).toBe(2);
+  await noOverlap(page);
+  expect(errors).toEqual([]);
+
+  // progress survives a reload without the SDK
+  await page.reload();
+  await page.waitForSelector('#build');
+  expect(await page.evaluate(() => __mw.save().stars)).toEqual({ 1: 3 });
+  await expect(page.locator('#m-levels')).toBeVisible();
+});
+
+test('HUD never overlaps, in build, run, tinker and at every text size', async ({ page }) => {
+  await open(page);
+  for (const id of [2, 20, 36, 55, 73, 80]) {
+    await page.evaluate((n) => {
+      __mw.go(n);
+      (document.querySelector('#np-ok') as HTMLElement | null)?.click();
+    }, id);
+    await page.waitForTimeout(80);
+    await noOverlap(page);
+    await page.evaluate(() => __mw.solve());
+    await page.waitForTimeout(60);
+    await noOverlap(page);
+    await page.click('#pour');
+    await page.waitForTimeout(60);
+    await noOverlap(page);
+    await page.click('#tinker');
+    await page.waitForTimeout(60);
+    await noOverlap(page);
+  }
+  for (const scale of ['115%', '130%']) {
+    await page.click('#pause');
+    await page.click('#p-settings');
+    await page.click('#o-scale');
+    await expect(page.locator('#o-scale')).toHaveText(scale);
+    await page.click('[data-close]');
+    await page.waitForTimeout(60);
+    await noOverlap(page);
+  }
+});
+
+test('build tools: place, turn, undo, delete, tap-to-place', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => __mw.go(3));
+  await dragPart(page, 'ramp', 13, 12);
+  const r = (await state(page)).parts[0].r;
+  await page.click('#rot-cw');
+  expect((await state(page)).parts[0].r).toBe((r + 1) % 24);
+  await page.click('#undo');
+  expect((await state(page)).parts[0].r).toBe(r);
+  // tap a tray item, then tap the board
+  await page.click('[data-part=ramp]');
+  const p = await page.evaluate(() => __mw.toScreen(5 * 24, 18 * 24));
+  await page.mouse.click(p[0], p[1]);
+  expect((await state(page)).parts).toHaveLength(2);
+  await page.click('#remove');
+  expect((await state(page)).parts).toHaveLength(1);
+  // dropping on another part snaps beside it or is refused, never overlaps
+  await dragPart(page, 'ramp', 13, 12);
+  const parts = (await state(page)).parts;
+  expect(new Set(parts.map((q) => q.x + ',' + q.y)).size).toBe(parts.length);
+});
+
+test('tinker turns a failing machine into a SAVE', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    __mw.go(4);
+    __mw.solve();
+    const s = __mw.state().parts;
+    __mw.setParts(s.map((q) => ({ ...q, r: (q.r + 1) % 24 })));
+  });
+  await page.waitForTimeout(80);
+  await page.click('#pour');
+  await page.evaluate(() => __mw.advance(90));
+  await page.click('#tinker');
+  expect((await state(page)).tinkerMode).toBe(true);
+  await page.click('#rot-ccw');
+  expect((await state(page)).tinkers).toBe(1);
+  await page.click('#tinker');
+  await page.evaluate(() => __mw.advance(200));
+  expect((await state(page)).saves).toBe(1);
+});
+
+test('a bad machine jams, shows no penalty screen before the gag, and retry keeps the parts', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    __mw.go(5);
+    __mw.setParts([{ t: 'ramp', c: -1, x: 13, y: 20, r: 0 }]);
+  });
+  await page.waitForTimeout(80);
+  await page.click('#pour');
+  await page.evaluate(() => __mw.advance(3000));
+  await page.waitForTimeout(400);
+  await expect(page.locator('#result')).toHaveCount(0);
+  await expect(page.locator('#result')).toBeVisible();
+  expect((await state(page)).stars).toBe(0);
+  await page.click('#retry');
+  expect((await state(page)).parts).toHaveLength(1);
+  await expect(page.locator('#hint')).toBeVisible();
+});
+
+test('SDK v3: lifecycle, cloud save, rewarded and midgame ads', async ({ page }) => {
+  const errors = await open(page, 'mock');
+  await expect.poll(() => sdkLog(page)).toEqual(['init', 'loadingStart', 'loadingStop']);
+  await page.evaluate(() => {
+    __mw.go(6);
+    __mw.solve();
+  });
+  await page.waitForTimeout(80);
+  expect((await sdkLog(page)).pop()).toBe('gameplayStart');
+
+  // two extra ramps for an ad
+  const before = await page.locator('[data-part=ramp] .badge').textContent();
+  await page.click('#extra');
+  expect((await sdkLog(page)).pop()).toBe('gameplayStop');
+  const [a, b] = [await page.locator('#offer-ad').boundingBox(), await page.locator('#offer-alt').boundingBox()];
+  expect([Math.round(a!.width), Math.round(a!.height)]).toEqual([Math.round(b!.width), Math.round(b!.height)]);
+  await page.click('#offer-ad');
+  await expect(page.locator('#offer')).toHaveCount(0);
+  await expect(page.locator('[data-part=ramp] .badge')).toHaveText(String(Number(before) + 2));
+  expect(await sdkLog(page)).toContain('ad:rewarded');
+  expect((await sdkLog(page)).pop()).toBe('gameplayStart');
+
+  // three cleared levels, then a midgame ad between levels only
+  for (let i = 0; i < 3; i++) {
+    await page.evaluate(() => __mw.solve());
+    await page.waitForTimeout(60);
+    await page.click('#pour');
+    await page.evaluate(() => __mw.advance(4000));
+    await expect(page.locator('#result')).toBeVisible();
+    expect((await sdkLog(page)).filter((x) => x === 'ad:midgame')).toHaveLength(0);
+    if (i === 0) expect(await sdkLog(page)).toContain('happytime');
+    await page.click('#next');
+    await expect(page.locator('#result')).toHaveCount(0);
+    await page.evaluate(() => (document.querySelector('#np-ok') as HTMLElement | null)?.click());
+  }
+  expect((await sdkLog(page)).filter((x) => x === 'ad:midgame')).toHaveLength(1);
+
+  // the cloud copy alone restores progress
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.waitForSelector('#build');
+  expect(await page.evaluate(() => __mw.save().stars[6])).toBe(3);
+  expect(errors).toEqual([]);
+});
+
+test('ad failure keeps an equal alternative and the game goes on', async ({ page }) => {
+  await open(page, 'mock');
+  await page.evaluate(() => {
+    (window as unknown as { adMode: string }).adMode = 'error';
+    __mw.go(6);
+    __mw.save().coins = 500;
+  });
+  await page.waitForTimeout(80);
+  await page.click('#extra');
+  await page.click('#offer-ad');
+  await expect(page.locator('#offer-ad')).toBeDisabled();
+  await expect(page.locator('#offer-ad')).toContainText('AD UNAVAILABLE');
+  await page.click('#offer-alt');
+  expect(await page.evaluate(() => __mw.save().coins)).toBe(350);
+  expect((await state(page)).paused).toBe(false);
+});
+
+test('menus: levels, workshop, blueprint, daily, mute and locale', async ({ page }) => {
+  const errors = await open(page);
+  await page.evaluate(() => {
+    __mw.go(10);
+    __mw.solve();
+    __mw.save().coins = 1000;
+  });
+  await page.waitForTimeout(80);
+  await page.click('#pour');
+  await page.evaluate(() => __mw.advance(4000));
+  await page.click('#save-bp');
+  await page.click('#next');
+  await page.click('#pause');
+  await page.click('#p-menu');
+  await page.click('#m-workshop');
+  await page.click('[data-buy=tinker]');
+  await expect(page.locator('[data-buy=tinker]')).toContainText('600');
+  await page.click('[data-tab=gal]');
+  const code = await page.locator('.tile input').inputValue();
+  await page.click('[data-tab=cod]');
+  await page.click('[data-tab=gal]');
+  await page.fill('#bp-in', 'Mnonsense');
+  await page.click('#bp-load');
+  await expect(page.locator('#toast')).toBeVisible();
+  await page.fill('#bp-in', code);
+  await page.click('#bp-load');
+  const s = await state(page);
+  expect([s.level, s.parts.length]).toEqual([10, s.sol.length]);
+
+  await page.click('#mute');
+  await expect(page.locator('#mute')).toHaveAttribute('aria-pressed', 'true');
+  await page.click('#pause');
+  await page.click('#p-levels');
+  await page.click('[data-lv="4"]');
+  expect((await state(page)).level).toBe(4);
+
+  await page.click('#pause');
+  await page.click('#p-menu');
+  await page.click('#m-daily');
+  await page.click('#d-play');
+  expect((await state(page)).level).toBe(0);
+  await page.evaluate(() => __mw.solve());
+  await page.waitForTimeout(60);
+  await noOverlap(page);
+  await page.click('#pour');
+  await page.evaluate(() => __mw.advance(5000));
+  await expect(page.locator('#result')).toBeVisible();
+  expect(await page.evaluate(() => __mw.save().daily.rate)).toBeGreaterThanOrEqual(0.9);
+
+  await page.goto(PAGE + '?e2e&lang=ko');
+  await expect(page.locator('#build')).toHaveText('만들기');
+  expect(errors).toEqual([]);
+});
+
+test('real touch: drag from the tray and turn with two fingers', async ({ page, hasTouch }) => {
+  test.skip(!hasTouch, 'touch screens only');
+  await open(page);
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', pts: [number, number][]): Promise<unknown> =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+  await page.evaluate(() => __mw.go(3));
+  const from = (await page.locator('[data-part=ramp]').boundingBox())!;
+  const s: [number, number] = [from.x + from.width / 2, from.y + from.height / 2];
+  const to = await page.evaluate(() => __mw.toScreen(13 * 24, 14 * 24));
+  // the part floats 46 px above the finger
+  const end: [number, number] = [to[0], to[1] + 46];
+  await touch('touchStart', [s]);
+  for (let i = 1; i <= 8; i++) await touch('touchMove', [[s[0] + ((end[0] - s[0]) * i) / 8, s[1] + ((end[1] - s[1]) * i) / 8]]);
+  await touch('touchEnd', []);
+  const p = (await state(page)).parts;
+  expect(p.map((q) => [q.x, q.y])).toEqual([[13, 14]]);
+
+  const at = (deg: number): [number, number][] => {
+    const a = (deg * Math.PI) / 180;
+    return [[to[0] - 50 * Math.cos(a), to[1] - 50 * Math.sin(a)], [to[0] + 50 * Math.cos(a), to[1] + 50 * Math.sin(a)]];
+  };
+  await touch('touchStart', [at(0)[0]]);
+  await touch('touchStart', at(0));
+  for (let d = 5; d <= 48; d += 4) await touch('touchMove', at(d));
+  await touch('touchEnd', []);
+  const q = (await state(page)).parts;
+  expect([q[0].x, q[0].y]).toEqual([13, 14]);
+  expect((q[0].r - p[0].r + 24) % 24).toBeGreaterThanOrEqual(2);
+  expect(await page.evaluate(() => [visualViewport!.scale, scrollY])).toEqual([1, 0]);
+});

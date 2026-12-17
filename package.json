@@ -16,6 +16,7 @@
     "test:e2e": "playwright test",
     "levels": "tsx scripts/gen_levels.ts",
     "verify": "npm run typecheck && npm test && npm run build && npm run test:e2e",
+    "art": "node scripts/art/bake.mjs",
     "covers": "node scripts/make_covers.mjs",
     "previews": "npm run build && node scripts/make_previews.mjs"
   },

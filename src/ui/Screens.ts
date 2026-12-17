@@ -154,7 +154,7 @@ export class Screens {
     const c = document.createElement('canvas');
     const l = g.dailyLevel();
     g.renderer.thumb(c, l, []);
-    c.style.cssText = 'width:130px;height:150px;border:3px solid var(--ink);border-radius:12px;align-self:center';
+    c.style.cssText = 'width:130px;height:150px;border:3px solid #a8752c;border-radius:12px;align-self:center;box-shadow:0 4px 9px rgba(60,25,0,.4)';
     const s = this.sheet(`${this.head(t('daily'))}<p>${today} UTC · ${t('streak', { n: d.streak })}</p><p>${t('dailyInfo')}</p>
       <p>${mine ? `${t('dailyBest', { p: Math.floor(d.rate * 100) })} · ${t('score')} ${fmt(d.score)}` : t('reward', { n: 150 })}</p>
       <button class="btn green" id="d-play">${ICON.play}${t('play')}</button>`);

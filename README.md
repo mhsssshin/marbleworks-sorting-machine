@@ -6,7 +6,7 @@ belts from a limited part budget, then pour up to 200 marbles and hand-tinker th
 it runs so every color lands in its own bin.
 
 - **Stack:** TypeScript 5 + Vite 5 (`base: './'`), HTML5 Canvas 2D, Web Audio API (every sound
-  synthesised at runtime — no audio or texture assets), CrazyGames HTML5 SDK v3.
+  synthesised at runtime — no audio files; the art is our own 3D models, baked to WebP and inlined), CrazyGames HTML5 SDK v3.
 - **Physics:** custom deterministic 60 Hz fixed-timestep rigid bodies (circle–segment, circle–circle,
   curved chutes) with a spatial hash grid; same seed = same result, for fair daily challenges.
 - **Content:** 80 hand-authored levels across 5 chapters and 12 part types, in a single self-contained bundle.
@@ -26,6 +26,7 @@ npm test             # physics determinism, scoring, save migration, layout, pro
 npx playwright install chromium   # once
 npm run test:e2e     # plays the built file on five desktop and phone viewports
 npm run verify       # all of the above
+npm run art          # re-render the 3D models to src/assets (needs a GPU; only after editing scripts/art/glsl.mjs)
 npm run covers       # redraw the three store covers
 npm run previews     # re-record both preview videos (needs ffmpeg)
 npm run levels       # re-prove changed levels after editing scripts/level_specs.ts
@@ -49,6 +50,9 @@ in-game hints. After changing physics or parts, delete `scripts/.solved/` and ru
 - The magnet is pulled below gravity vertically, so marbles cannot hang in it for ever.
 - `gameplayStart` fires when the build screen opens, not at the first `POUR`, because building is gameplay.
 - Saves are `v: 2`; the PRD's `v: 1` schema is migrated.
+- The PRD asks for zero texture files. The art upgrade bakes 3D models into nine WebP pictures (about 0.65 MB) instead. They are
+  inlined, so the game is still one request and 1.05 MB of the 1.5 MB budget. Parts are stored unlit and lit at runtime
+  (`src/render/Art.ts`), so the light stays in the top left corner however a part is turned.
 - Daily results are kept as a local best. There is no global ranking, and part skins are not in yet.
 
 ## Core loop
@@ -88,4 +92,4 @@ plus a seeded `Machine of the Day` that plays the same for everyone.
 
 ## Credits
 
-Code, art and sound are original and generated at runtime. Fonts: Lilita One and Nunito (SIL Open Font License), subset to Latin and inlined.
+Code, art and sound are original. Sound is generated at runtime; the art is modelled in `scripts/art/glsl.mjs` and baked by `npm run art`. Fonts: Lilita One and Nunito (SIL Open Font License), subset to Latin and inlined.

@@ -1,7 +1,26 @@
 import { BOARD_H, BOARD_W } from '../physics/World';
-import { Ctx, INK, MARBLE, MarbleSprite } from './textures';
+import { canvas, Ctx, INK, MARBLE, MarbleSprite } from './textures';
 
 const MAX = 120;
+const puffs = new Map<string, HTMLCanvasElement>();
+/** soft round puff of one colour */
+function puff(color: string): HTMLCanvasElement {
+  let p = puffs.get(color);
+  if (!p) {
+    const [cv, c] = canvas(48, 48);
+    const g = c.createRadialGradient(24, 24, 0, 24, 24, 24);
+    g.addColorStop(0, '#000');
+    g.addColorStop(0.35, 'rgba(0,0,0,.75)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, 48, 48);
+    c.globalCompositeOperation = 'source-in';
+    c.fillStyle = color;
+    c.fillRect(0, 0, 48, 48);
+    puffs.set(color, (p = cv));
+  }
+  return p;
+}
 interface P {
   kind: 'spark' | 'dust' | 'ring' | 'paper' | 'text';
   x: number; y: number; vx: number; vy: number;
@@ -153,21 +172,22 @@ export class Fx {
         c.moveTo(p.x, p.y);
         c.lineTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035);
         c.stroke();
-      } else if (p.kind === 'dust') {
-        c.globalAlpha *= 0.6;
-        c.fillStyle = p.color;
+        c.fillStyle = '#fffbe8';
         c.beginPath();
-        c.arc(p.x, p.y, p.size * (1.5 - k * 0.7), 0, 7);
+        c.arc(p.x, p.y, p.size * 0.8, 0, 7);
         c.fill();
+      } else if (p.kind === 'dust') {
+        const d = p.size * (3.6 - k * 1.8);
+        c.drawImage(puff(p.color), p.x - d, p.y - d, d * 2, d * 2);
       } else if (p.kind === 'ring') {
         const e = 1 - k * k * k;
-        c.strokeStyle = INK;
-        c.lineWidth = 9 * k + 2;
+        c.strokeStyle = p.color;
+        c.lineWidth = 9 * k + 0.5;
         c.beginPath();
         c.arc(p.x, p.y, p.size * (0.25 + e), 0, 7);
         c.stroke();
-        c.strokeStyle = p.color;
-        c.lineWidth = 6 * k + 0.5;
+        c.strokeStyle = 'rgba(255,252,235,.9)';
+        c.lineWidth = 3.5 * k + 0.3;
         c.stroke();
       } else if (p.kind === 'paper') {
         c.save();
@@ -207,12 +227,16 @@ export class Fx {
       c.scale(k, k);
       c.font = `${s.size}px "Lilita One", Impact, sans-serif`;
       const w = Math.min(560, c.measureText(s.text).width);
+      c.shadowColor = 'rgba(40,14,0,.55)';
+      c.shadowBlur = 26;
+      c.shadowOffsetY = 12;
       c.lineWidth = 7;
       c.strokeStyle = s.color;
-      c.fillStyle = 'rgba(253,246,227,.94)';
+      c.fillStyle = 'rgba(255,249,232,.97)';
       c.beginPath();
       c.roundRect(-w / 2 - 26, -s.size * 0.62, w + 52, s.size * 1.24, 18);
       c.fill();
+      c.shadowColor = 'transparent';
       c.stroke();
       c.lineWidth = 2.5;
       c.beginPath();
@@ -232,7 +256,9 @@ export function label(c: Ctx, text: string, x: number, y: number, size: number, 
   c.textAlign = align;
   c.textBaseline = 'middle';
   c.lineJoin = 'round';
-  c.lineWidth = size * 0.26;
+  c.lineWidth = size * 0.24;
+  c.strokeStyle = 'rgba(30,12,2,.45)';
+  c.strokeText(text, x, y + size * 0.07);
   c.strokeStyle = INK;
   c.strokeText(text, x, y);
   c.fillStyle = color;

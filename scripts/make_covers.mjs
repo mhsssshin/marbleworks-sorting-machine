@@ -5,14 +5,14 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const OUT = 'store_assets';
 mkdirSync(OUT + '/src', { recursive: true });
-const js = (await build({ entryPoints: ['scripts/cover_entry.ts'], bundle: true, write: false, format: 'iife', target: 'es2020' })).outputFiles[0].text;
+const js = (await build({ entryPoints: ['scripts/cover_entry.ts'], bundle: true, write: false, format: 'iife', target: 'es2020', loader: { '.webp': 'dataurl' } })).outputFiles[0].text;
 const font = readFileSync('node_modules/@fontsource/lilita-one/files/lilita-one-latin-400-normal.woff2').toString('base64');
 const browser = await chromium.launch();
 const page = await browser.newPage();
 page.on('pageerror', (e) => { throw e; });
 await page.setContent(`<style>@font-face{font-family:"Lilita One";src:url(data:font/woff2;base64,${font})}</style>`);
 await page.addScriptTag({ content: js });
-await page.evaluate(() => document.fonts.load('40px "Lilita One"'));
+await page.evaluate(() => Promise.all([document.fonts.load('40px "Lilita One"'), window.loadArt()]));
 for (const [scene, file, w, h] of [
   ['landscape', 'cover_landscape_1920x1080.png', 1920, 1080],
   ['square', 'cover_square_800x800.png', 800, 800],

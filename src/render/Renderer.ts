@@ -3,14 +3,15 @@ import { BIN_TOP, CELL, PARTS, visualRot } from '../game/Parts';
 import { LevelDef, Part } from '../game/types';
 import { BOARD_H, BOARD_W, MARBLE_R } from '../physics/World';
 import { Fx, label } from './fx';
-import { drawLive, drawPart } from './partArt';
-import {
-  BRASS, canvas, Ctx, drawMark, fillPattern, INK, mapleTile, MARBLE, MarbleSprite, oakTile, paintBench, paintGear, paintMarble,
-  rivet, rr, TEAL, vgrad, walnutTile,
-} from './textures';
+import { clearLit, drawLit, LitSprite, lit, picture, withShadow } from './Art';
+import { paintBackdrop, paintBinFront, paintBoard } from './backdrop';
+import { drawLive, drawPart, glass } from './partArt';
+import { canvas, Ctx, drawMark, INK, MARBLE, MarbleSprite, paintMarble, rr, TEAL } from './textures';
 
 /** width of the brass frame around the board, in world units */
 export const FRAME = 20;
+/** margin around the board in its cached picture */
+const PAD = FRAME + 24;
 
 export interface View {
   w: number;
@@ -40,12 +41,15 @@ export interface Scene {
   gear: number;
 }
 
+/** start angle of wheel 2 so that its gaps meet the teeth of wheel 1, seen from wheel 1 at angle t */
+const mesh = (t: number, n1: number, n2: number): number => t + Math.PI - (Math.PI - n1 * t) / n2;
+// 16 and 11 teeth of the same size; speeds follow the tooth counts, so the pairs really mesh
 const GEARS = [
   { x: -42, y: 150, r: 74, n: 16, k: 1, a: 0 },
-  { x: -66, y: 268, r: 48, n: 10, k: -1.6, a: 0.2 },
-  { x: BOARD_W + 46, y: 430, r: 82, n: 18, k: -0.9, a: 0 },
-  { x: BOARD_W + 62, y: 300, r: 52, n: 11, k: 1.47, a: 0.15 },
-  { x: -50, y: 590, r: 56, n: 12, k: -1.2, a: 0 },
+  { x: -66, y: 257, r: 51, n: 11, k: -16 / 11, a: mesh(Math.atan2(107, -24), 16, 11) },
+  { x: BOARD_W + 46, y: 430, r: 82, n: 16, k: -0.9, a: 0 },
+  { x: BOARD_W + 62, y: 310, r: 56.4, n: 11, k: (0.9 * 16) / 11, a: mesh(Math.atan2(-120, 16), 16, 11) },
+  { x: -50, y: 600, r: 56, n: 11, k: -1.2, a: 0 },
 ];
 
 export class Renderer {
@@ -56,9 +60,10 @@ export class Renderer {
   private bench: HTMLCanvasElement | null = null;
   private board: HTMLCanvasElement | null = null;
   private boardKey: LevelDef | null = null;
-  private gears: HTMLCanvasElement[] = [];
+  private gears: LitSprite[] = [];
   private marbles: MarbleSprite[] = [];
   private sprites = new Map<string, HTMLCanvasElement>();
+  private glassPane: HTMLCanvasElement | null = null;
   private trails = new Map<number, number[]>();
   private bold = false;
 
@@ -68,19 +73,22 @@ export class Renderer {
 
   setView(v: View, boldMarks: boolean): void {
     const same = v.w === this.view.w && v.h === this.view.h && v.dpr === this.view.dpr && this.bench;
+    const moved = v.ox !== this.view.ox || v.oy !== this.view.oy || v.scale !== this.view.scale;
     const scaled = v.scale !== this.view.scale || !same || boldMarks !== this.bold;
     this.view = v;
     this.bold = boldMarks;
     if (!same) {
       this.el.width = Math.round(v.w * v.dpr);
       this.el.height = Math.round(v.h * v.dpr);
-      this.bench = paintBench(this.el.width, this.el.height, v.dpr);
     }
+    const k = v.scale * v.dpr;
+    if (!same || moved) this.bench = paintBackdrop(this.el.width, this.el.height, v.dpr, v.ox * v.dpr, v.oy * v.dpr, k);
     if (scaled) {
-      const k = v.scale * v.dpr;
       this.sprites.clear();
+      clearLit();
+      this.glassPane = null;
       this.marbles = MARBLE.map((_, i) => paintMarble(i, MARBLE_R * k, boldMarks));
-      this.gears = GEARS.map((g) => paintGear(g.r * k, g.n));
+      this.gears = GEARS.map((g) => lit(g.n === 16 ? 'gearA' : 'gearB', { k: (g.r / 80) * k, front: true }));
       this.boardKey = null;
     }
   }
@@ -97,18 +105,12 @@ export class Renderer {
     if (!s) {
       const k = this.view.scale * this.view.dpr;
       const size = 160 * k;
-      const [c, x] = canvas(size, size);
       const [raw, y] = canvas(size, size);
       y.translate(size / 2, size / 2);
       y.scale(k, k);
-      y.rotate((r * Math.PI) / 12);
-      drawPart(y, p.t, p.c);
-      x.shadowColor = 'rgba(66,32,6,.5)';
-      x.shadowBlur = 7 * k;
-      x.shadowOffsetX = 5 * k;
-      x.shadowOffsetY = 8 * k;
-      x.drawImage(raw, 0, 0);
-      this.sprites.set(key, (s = c));
+      drawPart(y, p.t, p.c, k, (r * Math.PI) / 12);
+      s = withShadow(raw, k);
+      this.sprites.set(key, s);
     }
     return s;
   }
@@ -120,7 +122,7 @@ export class Renderer {
     c.globalAlpha = 1;
     c.drawImage(this.bench!, 0, 0);
     if (this.boardKey !== s.level) {
-      this.board = this.paintBoard(s.level);
+      this.board = paintBoard(s.level, k, PAD);
       this.boardKey = s.level;
       this.trails.clear();
     }
@@ -133,19 +135,21 @@ export class Renderer {
       c.save();
       c.translate(ox + g.x * k, oy + g.y * k);
       c.save();
-      c.globalAlpha = 0.35;
-      c.translate(7 * k, 10 * k);
+      c.globalAlpha = 0.42;
+      c.translate(8 * k, 12 * k);
       c.beginPath();
-      c.arc(0, 0, g.r * 0.94 * k, 0, 7);
-      c.fillStyle = '#1d0c02';
+      c.arc(0, 0, g.r * 0.92 * k, 0, 7);
+      c.arc(0, 0, g.r * 0.62 * k, 0, 7, true);
+      c.moveTo(g.r * 0.3 * k, 0);
+      c.arc(0, 0, g.r * 0.3 * k, 0, 7);
+      c.fillStyle = '#120500';
       c.fill();
       c.restore();
       c.rotate(s.gear * g.k + g.a);
-      c.drawImage(img, -img.width / 2, -img.height / 2);
+      c.drawImage(img.img, -img.img.width / 2, -img.img.height / 2);
       c.restore();
     });
-    const pad = FRAME + 24;
-    c.drawImage(this.board!, Math.round(ox - pad * k), Math.round(oy - pad * k));
+    c.drawImage(this.board!, Math.round(ox - PAD * k), Math.round(oy - PAD * k));
     c.setTransform(k, 0, 0, k, ox, oy);
 
     if (s.grid) this.drawGrid(c);
@@ -178,7 +182,7 @@ export class Renderer {
       c.drawImage(img, -size / 2, -size / 2, size, size);
       c.rotate((visualRot(p) * Math.PI) / 12);
       if (p.t !== 'splitter')
-        drawLive(c, p.t, { time: s.time, on: s.running, side: p.r === 0 ? -1 : 1, kick, field: !s.running });
+        drawLive(c, p.t, { time: s.time, on: s.running, side: p.r === 0 ? -1 : 1, kick, field: !s.running }, k);
       c.restore();
     });
 
@@ -189,7 +193,7 @@ export class Renderer {
       if (p.t !== 'splitter') return;
       c.save();
       c.translate(p.x * CELL, p.y * CELL);
-      drawLive(c, p.t, { time: s.time, on: s.running, side: m?.parity[i] ?? (p.r === 0 ? -1 : 1), kick: 0, field: false });
+      drawLive(c, p.t, { time: s.time, on: s.running, side: m?.parity[i] ?? (p.r === 0 ? -1 : 1), kick: 0, field: false }, k);
       c.restore();
     });
     this.drawBins(c, s, k);
@@ -251,11 +255,11 @@ export class Renderer {
   }
 
   private drawGrid(c: Ctx): void {
-    c.fillStyle = 'rgba(122,77,20,.42)';
+    c.fillStyle = 'rgba(13,148,136,.75)';
     for (let y = 4; y <= 25; y++)
       for (let x = 1; x < 26; x++) {
         c.beginPath();
-        c.arc(x * CELL, y * CELL, 2, 0, 7);
+        c.arc(x * CELL, y * CELL, 2.7, 0, 7);
         c.fill();
       }
   }
@@ -303,7 +307,6 @@ export class Renderer {
       const w = b.w * CELL - 6;
       const n = m?.binCount[i] ?? 0;
       const done = n >= b.n && !m?.opt.demo;
-      const pal = MARBLE[b.c];
       const top = BIN_TOP + 22;
       const bot = BOARD_H - 3;
       // marbles piled up behind the glass
@@ -319,37 +322,8 @@ export class Renderer {
         c.drawImage(img.body, px - half, py - half, half * 2, half * 2);
         c.drawImage(img.gloss, px - half, py - half, half * 2, half * 2);
       }
-      // coloured glass front
-      rr(c, x, top, w, bot - top, 9);
-      c.globalAlpha = 0.4;
-      c.fillStyle = vgrad(c, top, bot, [pal.light, pal.base, pal.dark]);
-      c.fill();
-      c.globalAlpha = 1;
-      c.lineWidth = 7;
-      c.strokeStyle = INK;
-      c.stroke();
-      c.lineWidth = 3.6;
-      c.strokeStyle = done ? '#fff3c0' : pal.base;
-      c.stroke();
-      c.strokeStyle = 'rgba(255,255,255,.7)';
-      c.lineWidth = 3;
-      c.lineCap = 'round';
-      c.beginPath();
-      c.moveTo(x + 10, top + 12);
-      c.lineTo(x + 10, bot - 22);
-      c.stroke();
-      // colour plate on the rim
       const cx = x + w / 2;
-      rr(c, cx - 17, top - 14, 34, 25, 8);
-      c.fillStyle = pal.base;
-      c.fill();
-      c.lineWidth = 3;
-      c.strokeStyle = INK;
-      c.stroke();
-      c.save();
-      c.translate(cx, top - 1.5);
-      drawMark(c, b.c, 7, b.c === 2 || b.c === 3 ? INK : '#fff');
-      c.restore();
+      c.drawImage(this.binFront(w, bot - top, b.c, done, k), x - 12, top - 26, w + 24, bot - top + 38);
       // counter
       const punch = s.binPunch[i] ?? 0;
       c.save();
@@ -361,6 +335,50 @@ export class Renderer {
       } else label(c, m ? `${n}/${b.n}` : String(b.n), 0, 0, w < 90 && b.n > 99 ? 18 : w < 110 ? 21 : 25, '#fff');
       c.restore();
     });
+  }
+
+  /** Paper tag. A picture, because some GPUs drop a fill that lies on top of another one. */
+  private tag(k: number): HTMLCanvasElement {
+    let s = this.sprites.get('tag');
+    if (!s) {
+      const [cv, c] = canvas(50 * k, 36 * k);
+      c.scale(k, k);
+      c.translate(24, 17);
+      rr(c, -19, -12, 38, 24, 6);
+      c.fillStyle = '#fff8e4';
+      c.shadowColor = 'rgba(50,22,4,.5)';
+      c.shadowBlur = 3 * k;
+      c.shadowOffsetX = 1.5 * k;
+      c.shadowOffsetY = 2.5 * k;
+      c.fill();
+      c.shadowColor = 'transparent';
+      c.lineWidth = 1.6;
+      c.strokeStyle = '#b98a45';
+      c.stroke();
+      this.sprites.set('tag', (s = cv));
+    }
+    return s;
+  }
+
+  /** Cached box front with glass and the colour plate on its rim. */
+  private binFront(w: number, h: number, color: number, done: boolean, k: number): HTMLCanvasElement {
+    const key = `bin${w}/${color}${done}`;
+    let s = this.sprites.get(key);
+    if (!s) {
+      const [cv, c] = canvas((w + 24) * k, (h + 38) * k);
+      c.scale(k, k);
+      c.translate(12 + w / 2, 26 + h / 2);
+      paintBinFront(c, w, h, color, k, done);
+      c.translate(0, -h / 2 - 1);
+      c.shadowColor = 'rgba(30,10,0,.6)';
+      c.shadowBlur = 5 * k;
+      c.shadowOffsetY = 3 * k;
+      drawLit(c, 'medal', { k, tint: MARBLE[color].base });
+      c.shadowColor = 'transparent';
+      drawMark(c, color, 7, color === 2 || color === 3 ? MARBLE[color].ink : '#fff');
+      this.sprites.set(key, (s = cv));
+    }
+    return s;
   }
 
   private drawHoppers(c: Ctx, s: Scene, k: number): void {
@@ -379,57 +397,27 @@ export class Renderer {
         const [px, py] = slots[j];
         for (const layer of [img.body, img.mark, img.gloss]) c.drawImage(layer, px - half, py - half, half * 2, half * 2);
       }
-      c.lineJoin = 'round';
-      c.lineCap = 'round';
-      const shape = (): void => {
-        c.beginPath();
-        c.moveTo(-40, -8);
-        c.lineTo(-14, 40);
-        c.lineTo(-14, HOPPER_Y - 18);
-        c.lineTo(14, HOPPER_Y - 18);
-        c.lineTo(14, 40);
-        c.lineTo(40, -8);
-      };
-      shape();
-      const g = c.createLinearGradient(-40, 0, 40, 0);
-      g.addColorStop(0, 'rgba(220,250,255,.5)');
-      g.addColorStop(0.3, 'rgba(190,235,240,.12)');
-      g.addColorStop(1, 'rgba(140,205,215,.34)');
-      c.fillStyle = g;
-      c.fill();
-      for (const sd of [-1, 1])
-        for (const [col, lw] of [[INK, 8.4], ['#8fd8de', 4.6], ['rgba(255,255,255,.9)', 1.4]] as const) {
-          c.beginPath();
-          c.moveTo(40 * sd, -8);
-          c.lineTo(14 * sd, 40);
-          c.lineTo(14 * sd, HOPPER_Y - 18);
-          c.strokeStyle = col;
-          c.lineWidth = lw;
-          c.stroke();
-        }
-      c.strokeStyle = 'rgba(255,255,255,.85)';
-      c.lineWidth = 3.4;
-      c.beginPath();
-      c.moveTo(-26, 4);
-      c.lineTo(-13, 27);
-      c.stroke();
-      rr(c, -20, 36, 40, 10, 4);
-      c.fillStyle = vgrad(c, 36, 46, BRASS);
-      c.fill();
-      c.lineWidth = 2.4;
-      c.strokeStyle = INK;
-      c.stroke();
+      if (!this.glassPane) {
+        const [cv, g] = canvas(110 * k, 90 * k);
+        this.glassPane = cv;
+        g.scale(k, k);
+        g.translate(55, 20);
+        glass(g, [[40, -8], [14, 40], [14, HOPPER_Y - 18]]);
+        const [rod, q] = canvas(110 * k, 90 * k);
+        q.scale(k, k);
+        q.translate(55, 20);
+        drawLit(q, 'hopper', { k });
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.drawImage(withShadow(rod, k, 0.7), 0, 0);
+      }
+      c.drawImage(this.glassPane, -55, -20, 110, 90);
       if (!s.machine?.opt.demo) {
         // remaining count on a little paper tag
         const tx = h.x > 22 ? -56 : 56;
         c.save();
         c.translate(tx, 24);
         c.rotate(h.x > 22 ? -0.07 : 0.07);
-        rr(c, -19, -12, 38, 24, 6);
-        c.fillStyle = '#fdf6e3';
-        c.fill();
-        c.lineWidth = 2.4;
-        c.stroke();
+        c.drawImage(this.tag(k), -24, -17, 50, 36);
         c.fillStyle = INK;
         c.font = '17px "Lilita One", Impact, sans-serif';
         c.textAlign = 'center';
@@ -439,188 +427,6 @@ export class Renderer {
       }
       c.restore();
     });
-  }
-
-  /** Everything that never moves: frame, maple back panel, wooden bars, inside of the boxes. */
-  private paintBoard(level: LevelDef): HTMLCanvasElement {
-    const k = this.view.scale * this.view.dpr;
-    const pad = FRAME + 24;
-    const [cv, c] = canvas((BOARD_W + pad * 2) * k, (BOARD_H + pad * 2) * k);
-    c.scale(k, k);
-    c.translate(pad, pad);
-    const F = FRAME;
-    // frame
-    c.save();
-    c.shadowColor = 'rgba(25,9,0,.7)';
-    c.shadowBlur = 22 * k;
-    c.shadowOffsetX = 6 * k;
-    c.shadowOffsetY = 11 * k;
-    rr(c, -F, -F, BOARD_W + F * 2, BOARD_H + F * 2, 22);
-    c.fillStyle = '#8a5a18';
-    c.fill();
-    c.restore();
-    const g = c.createLinearGradient(-F, -F, BOARD_W * 0.7, BOARD_H + F);
-    ['#fff0b5', '#e0ae4e', '#a87222', '#f0cc72', '#bd8730', '#86571a'].forEach((x, i) => g.addColorStop(i / 5, x));
-    rr(c, -F, -F, BOARD_W + F * 2, BOARD_H + F * 2, 22);
-    c.fillStyle = g;
-    c.fill();
-    c.lineWidth = 3.4;
-    c.strokeStyle = INK;
-    c.stroke();
-    rr(c, -F + 4, -F + 4, BOARD_W + F * 2 - 8, BOARD_H + F * 2 - 8, 18);
-    c.lineWidth = 1.8;
-    c.strokeStyle = 'rgba(255,250,215,.75)';
-    c.stroke();
-    // maple panel
-    rr(c, -4, -4, BOARD_W + 8, BOARD_H + 8, 10);
-    c.fillStyle = INK;
-    c.fill();
-    c.save();
-    rr(c, 0, 0, BOARD_W, BOARD_H, 8);
-    c.clip();
-    for (let i = 0; i < 4; i++) {
-      // panel boards are laid upright: rotate the grain
-      c.save();
-      c.translate(i * 156, 0);
-      c.rotate(Math.PI / 2);
-      fillPattern(c, mapleTile(), 1.5, i * 97, i * 61);
-      c.fillRect(0, -156, BOARD_H, 156);
-      c.restore();
-      c.fillStyle = 'rgba(140,95,45,.28)';
-      if (i) c.fillRect(i * 156 - 1, 0, 2, BOARD_H);
-      c.fillStyle = 'rgba(255,255,245,.5)';
-      if (i) c.fillRect(i * 156 + 1, 0, 1.4, BOARD_H);
-    }
-    // blueprint lines etched into the panel
-    c.strokeStyle = 'rgba(150,100,45,.16)';
-    c.lineWidth = 1.5;
-    for (const r of [120, 190, 196]) {
-      c.beginPath();
-      c.arc(BOARD_W / 2, 340, r, 0, 7);
-      c.stroke();
-    }
-    c.beginPath();
-    c.moveTo(BOARD_W / 2, 110);
-    c.lineTo(BOARD_W / 2, 570);
-    c.moveTo(60, 340);
-    c.lineTo(BOARD_W - 60, 340);
-    c.stroke();
-    c.fillStyle = 'rgba(130,85,35,.2)';
-    for (let y = 4; y <= 25; y++)
-      for (let x = 1; x < 26; x++) {
-        c.beginPath();
-        c.arc(x * CELL, y * CELL, 1.5, 0, 7);
-        c.fill();
-      }
-    const sun = c.createLinearGradient(0, 0, BOARD_W, BOARD_H);
-    sun.addColorStop(0, 'rgba(255,250,220,.5)');
-    sun.addColorStop(0.5, 'rgba(255,235,190,0)');
-    sun.addColorStop(1, 'rgba(120,65,20,.24)');
-    c.fillStyle = sun;
-    c.fillRect(0, 0, BOARD_W, BOARD_H);
-    // inner shadow cast by the frame
-    for (const [x, y, w, h, gx, gy] of [[0, 0, BOARD_W, 26, 0, 26], [0, 0, 20, BOARD_H, 20, 0]] as const) {
-      const ig = c.createLinearGradient(0, 0, gx, gy);
-      ig.addColorStop(0, 'rgba(80,38,8,.55)');
-      ig.addColorStop(1, 'rgba(80,38,8,0)');
-      c.fillStyle = ig;
-      c.fillRect(x, y, w, h);
-    }
-    // floor tray
-    fillPattern(c, walnutTile(), 0.9);
-    c.fillRect(0, BIN_TOP + 48, BOARD_W, 60);
-    c.fillStyle = vgrad(c, BIN_TOP + 48, BOARD_H, ['rgba(25,10,0,.65)', 'rgba(25,10,0,.15)']);
-    c.fillRect(0, BIN_TOP + 48, BOARD_W, 60);
-    c.fillStyle = 'rgba(255,225,170,.5)';
-    c.fillRect(0, BIN_TOP + 46, BOARD_W, 2);
-    // box interiors
-    for (const b of level.bins) {
-      const x = b.x * CELL + 3;
-      const w = b.w * CELL - 6;
-      rr(c, x, BIN_TOP + 6, w, BOARD_H - BIN_TOP - 9, 9);
-      c.fillStyle = vgrad(c, BIN_TOP, BOARD_H, ['#3a2210', '#1f1007']);
-      c.fill();
-      c.globalAlpha = 0.45;
-      c.fillStyle = vgrad(c, BIN_TOP, BOARD_H, [MARBLE[b.c].base, MARBLE[b.c].dark]);
-      c.fill();
-      c.globalAlpha = 1;
-      c.lineWidth = 4;
-      c.strokeStyle = INK;
-      c.stroke();
-    }
-    c.restore();
-    // wooden obstacles
-    for (const w of level.walls) {
-      const ax = w[0] * CELL;
-      const ay = w[1] * CELL;
-      const len = Math.hypot((w[2] - w[0]) * CELL, (w[3] - w[1]) * CELL);
-      c.save();
-      c.translate(ax, ay);
-      c.rotate(Math.atan2(w[3] - w[1], w[2] - w[0]));
-      c.save();
-      c.shadowColor = 'rgba(66,32,6,.55)';
-      c.shadowBlur = 7 * k;
-      c.shadowOffsetX = 5 * k;
-      c.shadowOffsetY = 8 * k;
-      rr(c, -8, -8, len + 16, 16, 7);
-      c.fillStyle = INK;
-      c.fill();
-      c.restore();
-      fillPattern(c, oakTile(), 0.45);
-      c.fill();
-      c.fillStyle = vgrad(c, -8, 8, ['rgba(90,45,15,.35)', 'rgba(70,30,8,.6)', 'rgba(40,15,0,.8)']);
-      c.fill();
-      c.lineWidth = 2.8;
-      c.strokeStyle = INK;
-      c.stroke();
-      c.strokeStyle = 'rgba(255,225,175,.55)';
-      c.lineWidth = 1.4;
-      c.beginPath();
-      c.moveTo(0, -4.6);
-      c.lineTo(len, -4.6);
-      c.stroke();
-      rivet(c, 1, 0, 3.6);
-      rivet(c, len - 1, 0, 3.6);
-      c.restore();
-    }
-    // brass pipe the hoppers hang from
-    rr(c, -2, -10, BOARD_W + 4, 15, 4);
-    c.fillStyle = vgrad(c, -10, 5, ['#b9822b', '#ffeeb0', '#d7a242', '#7a4d14']);
-    c.fill();
-    c.lineWidth = 2.4;
-    c.strokeStyle = INK;
-    c.stroke();
-    // rivets and corner plates
-    const edge = F / 2 + 1;
-    for (let x = 60; x < BOARD_W - 30; x += 72) {
-      rivet(c, x, -edge - 1, 3.8);
-      rivet(c, x, BOARD_H + edge, 3.8);
-    }
-    for (let y = 60; y < BOARD_H - 30; y += 75) {
-      rivet(c, -edge, y, 3.8);
-      rivet(c, BOARD_W + edge, y, 3.8);
-    }
-    for (const [x, y, sx, sy] of [[-F, -F, 1, 1], [BOARD_W + F, -F, -1, 1], [-F, BOARD_H + F, 1, -1], [BOARD_W + F, BOARD_H + F, -1, -1]]) {
-      c.save();
-      c.translate(x, y);
-      c.scale(sx, sy);
-      c.beginPath();
-      c.moveTo(3, 46);
-      c.lineTo(3, 20);
-      c.quadraticCurveTo(3, 3, 20, 3);
-      c.lineTo(46, 3);
-      c.lineTo(38, 17);
-      c.lineTo(17, 38);
-      c.closePath();
-      c.fillStyle = sy > 0 ? '#f7d987' : '#c08a33';
-      c.fill();
-      c.lineWidth = 2.6;
-      c.strokeStyle = INK;
-      c.stroke();
-      c.restore();
-      rivet(c, x + sx * 14, y + sy * 14, 4.6);
-    }
-    return cv;
   }
 
   /** Part icon for the tray and menus. */
@@ -633,8 +439,12 @@ export class Renderer {
     const s = Math.min((css * d * 0.86) / Math.max(I.w, I.h + 8), (css * d) / 62);
     c.translate((css * d) / 2, (css * d) / 2 + (p.t === 'tramp' ? -6 * s : 0));
     c.scale(s, s);
-    drawPart(c, p.t, p.c);
-    drawLive(c, p.t, { time: 0, on: false, side: -1, kick: 0, field: false });
+    const [raw, x] = canvas(el.width, el.height);
+    x.setTransform(c.getTransform());
+    drawPart(x, p.t, p.c, s, 0);
+    drawLive(x, p.t, { time: 0, on: false, side: -1, kick: 0, field: false }, s);
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(withShadow(raw, s, 0.45), 0, 0);
   }
 
   /** Small picture of a saved machine. */
@@ -644,8 +454,11 @@ export class Renderer {
     el.height = 180;
     const c = el.getContext('2d')!;
     c.scale(W / BOARD_W, W / BOARD_W);
-    fillPattern(c, mapleTile(), 1.5);
-    c.fillRect(0, 0, BOARD_W, BOARD_H);
+    c.imageSmoothingQuality = 'high';
+    // only the panel of the cabinet picture
+    const cab = picture('cabinet');
+    const u = cab.width / 712;
+    c.drawImage(cab, 44 * u, 44 * u, BOARD_W * u, BOARD_H * u, 0, 0, BOARD_W, BOARD_H);
     c.lineCap = 'round';
     for (const w of level.walls) {
       c.strokeStyle = '#6b4a2f';
@@ -677,8 +490,7 @@ export class Renderer {
     for (const p of parts) {
       c.save();
       c.translate(p.x * CELL, p.y * CELL);
-      c.rotate((visualRot(p) * Math.PI) / 12);
-      drawPart(c, p.t, p.c);
+      drawPart(c, p.t, p.c, W / BOARD_W, (visualRot(p) * Math.PI) / 12);
       c.restore();
     }
   }

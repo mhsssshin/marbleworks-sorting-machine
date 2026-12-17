@@ -1,6 +1,7 @@
 /** Store cover illustration, drawn large with the game's own materials. Bundled by make_covers.mjs, not shipped. */
 import { Rng } from '../src/core/rng';
-import { BRASS, canvas, Ctx, drawMark, fillPattern, INK, MARBLE, mapleTile, oakTile, paintGear, paintMarble, rr, vgrad } from '../src/render/textures';
+import { drawLit, lit, loadArt, picture } from '../src/render/Art';
+import { canvas, Ctx, drawMark, INK, MARBLE, paintMarble, rr, vgrad } from '../src/render/textures';
 
 interface Scene {
   w: number;
@@ -44,37 +45,19 @@ const SCENES: Record<string, Scene> = {
 };
 const JAR_COLORS = [2, 1, 0, 3];
 
-function background(c: Ctx, s: Scene, rng: Rng): void {
-  const u = Math.min(s.w, s.h) / 800;
-  const plank = 178 * u;
-  for (let x = 0, i = 0; x < s.w; x += plank, i++) {
-    c.save();
-    c.beginPath();
-    c.rect(x, 0, plank + 1, s.h);
-    c.clip();
-    c.translate(x, 0);
-    c.rotate(Math.PI / 2);
-    fillPattern(c, i % 2 ? oakTile() : mapleTile(), 2.2 * u, i * 91, i * 57);
-    c.fillRect(0, -plank - 1, s.h, plank + 1);
-    c.restore();
-    c.fillStyle = `rgba(226,150,66,${0.45 + (i % 3) * 0.08})`;
-    c.fillRect(x, 0, plank, s.h);
-    for (let g = 0; g < 46; g++) {
-      const gx = x + rng.next() * plank;
-      const gy = rng.range(-0.2, 1) * s.h;
-      const len = rng.range(90, 420) * u;
-      c.strokeStyle = rng.next() < 0.65 ? `rgba(120,58,14,${rng.range(0.07, 0.22)})` : `rgba(255,236,190,${rng.range(0.08, 0.24)})`;
-      c.lineWidth = rng.range(1, 3) * u;
-      c.beginPath();
-      c.moveTo(gx, gy);
-      c.quadraticCurveTo(gx + rng.range(-9, 9) * u, gy + len / 2, gx, gy + len);
-      c.stroke();
-    }
-    c.fillStyle = 'rgba(92,42,8,.55)';
-    c.fillRect(x - 2 * u, 0, 4 * u, s.h);
-    c.fillStyle = 'rgba(255,235,190,.5)';
-    c.fillRect(x + 2 * u, 0, 2 * u, s.h);
-  }
+function background(c: Ctx, s: Scene): void {
+  // the panel of the machine, close up
+  const cab = picture('cabinet');
+  const q = cab.width / 712;
+  const sc = Math.max(s.w / 600, s.h / 560);
+  c.imageSmoothingQuality = 'high';
+  c.drawImage(cab, 54 * q, 94 * q, (s.w / sc) * q, (s.h / sc) * q, 0, 0, s.w, s.h);
+  c.save();
+  c.globalCompositeOperation = 'multiply';
+  c.fillStyle = '#f0a04e';
+  c.fillRect(0, 0, s.w, s.h);
+  c.restore();
+
   // sun from the top left
   const D = Math.hypot(s.w, s.h);
   c.save();
@@ -96,6 +79,9 @@ function background(c: Ctx, s: Scene, rng: Rng): void {
   c.fillStyle = g;
   c.fillRect(0, 0, s.w, s.h);
 }
+
+/** device pixels per unit of the finished cover, set by drawCover */
+let scale = 1;
 
 function soft(c: Ctx, k: number, fn: () => void): void {
   c.save();
@@ -201,11 +187,6 @@ function funnel(c: Ctx, s: Scene, rng: Rng): void {
   c.save();
   c.translate(x, y);
   c.scale(k, k);
-  const side = (sd: number): void => {
-    c.moveTo(250 * sd, -20);
-    c.lineTo(66 * sd, 235);
-    c.lineTo(66 * sd, 330);
-  };
   // marbles inside
   const r = 37;
   for (let row = 6; row >= 0; row--) {
@@ -228,31 +209,24 @@ function funnel(c: Ctx, s: Scene, rng: Rng): void {
   g.addColorStop(1, 'rgba(130,205,220,.5)');
   c.fillStyle = g;
   c.fill();
-  c.lineJoin = c.lineCap = 'round';
-  for (const sd of [-1, 1])
-    for (const [col, lw] of [[INK, 34], ['#7fd3dc', 20], ['#e9fdff', 6]] as const) {
-      c.beginPath();
-      side(sd);
-      c.strokeStyle = col;
-      c.lineWidth = lw;
-      c.stroke();
-    }
-  c.strokeStyle = 'rgba(255,255,255,.9)';
-  c.lineWidth = 17;
-  c.beginPath();
-  c.moveTo(-158, 52);
-  c.lineTo(-92, 145);
-  c.moveTo(-76, 168);
-  c.lineTo(-70, 177);
-  c.stroke();
-  soft(c, 0.7, () => {
-    rr(c, -92, 222, 184, 46, 16);
-    c.fillStyle = vgrad(c, 222, 268, BRASS);
+  c.fillStyle = 'rgba(255,255,255,.4)';
+  for (const [x0, w] of [[-165, 52], [-95, 17]]) {
+    c.beginPath();
+    c.moveTo(x0, -20);
+    c.lineTo(x0 + w, -20);
+    c.lineTo(x0 + w + 110, 200);
+    c.lineTo(x0 + 110, 200);
     c.fill();
+  }
+  // the baked funnel is 48 units tall to the collar, this one 255
+  const f = 5.35;
+  soft(c, 0.8, () => {
+    c.save();
+    c.translate(0, 23);
+    c.scale((250 / 40) * 1.0, f);
+    drawLit(c, 'hopper', { k: k * f * scale });
+    c.restore();
   });
-  c.lineWidth = 9;
-  c.strokeStyle = INK;
-  c.stroke();
   c.restore();
 }
 
@@ -272,16 +246,21 @@ function jars(c: Ctx, s: Scene, rng: Rng): void {
     c.save();
     rr(c, x, y, w, h, 34 * u);
     c.clip();
-    c.fillStyle = vgrad(c, y, y + h, [m.light, m.base, m.dark]);
+    c.fillStyle = vgrad(c, y, y + h, [m.dark, m.dark, '#1a0a02']);
     c.fillRect(x, y, w, h);
     const r = 31 * u;
     for (let row = 0; row < 5; row++)
       for (let k = 0; k < 4; k++) {
         const px = x + r * 1.05 + k * r * 1.92 - (row % 2) * r * 0.9;
         const py = y + h * 0.36 + row * r * 1.62 + rng.range(-5, 5) * u;
+        const sh = c.createRadialGradient(px, py + r * 0.12, r * 0.8, px, py + r * 0.12, r * 1.25);
+        sh.addColorStop(0, 'rgba(20,6,0,.6)');
+        sh.addColorStop(1, 'rgba(20,6,0,0)');
+        c.fillStyle = sh;
+        c.fillRect(px - r * 1.3, py - r * 1.3, r * 2.6, r * 2.7);
         ball(c, px, py, r, col, rng.range(-0.6, 0.6));
       }
-    c.globalAlpha = 0.16;
+    c.globalAlpha = 0.08;
     c.fillStyle = m.light;
     c.fillRect(x, y, w, h);
     c.globalAlpha = 1;
@@ -289,31 +268,17 @@ function jars(c: Ctx, s: Scene, rng: Rng): void {
     rr(c, x + 17 * u, y + 34 * u, 14 * u, h * 0.5, 7 * u);
     c.fill();
     c.restore();
-    rr(c, x, y, w, h, 34 * u);
-    c.lineWidth = 12 * u;
-    c.strokeStyle = INK;
-    c.stroke();
-    rr(c, x + 8 * u, y + 8 * u, w - 16 * u, h, 28 * u);
-    c.lineWidth = 5 * u;
-    c.strokeStyle = m.light;
-    c.stroke();
-    // brass rim with the colour mark
-    soft(c, u * 0.5, () => {
-      rr(c, x - 5 * u, y - 15 * u, w + 10 * u, 32 * u, 14 * u);
-      c.fillStyle = vgrad(c, y - 15 * u, y + 17 * u, BRASS);
-      c.fill();
-    });
-    c.lineWidth = 7 * u;
-    c.strokeStyle = INK;
-    c.stroke();
+    const z = 1.62 * u;
     c.save();
-    c.translate(x + w / 2, y + 4 * u);
-    c.beginPath();
-    c.arc(0, 0, 33 * u, 0, 7);
-    c.fillStyle = m.base;
-    c.fill();
-    c.stroke();
-    drawMark(c, col, 17 * u, col === 2 || col === 3 ? INK : '#fff');
+    c.translate(x + w / 2, y + h / 2 + 26 * u);
+    c.scale(z, z);
+    const kk = z * scale;
+    const o = { k: kk, tint: m.base, size: [(w + 8 * u) / z, (h + 60 * u) / z] as [number, number], cut: [20, 20] as [number, number] };
+    soft(c, 0.5, () => drawLit(c, 'bin', o));
+    c.translate(0, -(h + 60 * u) / z / 2 + 2);
+    c.scale(1.25, 1.25);
+    soft(c, 0.4, () => drawLit(c, 'medal', { k: kk * 1.25, tint: m.base }));
+    drawMark(c, col, 7.5, col === 2 || col === 3 ? m.ink : '#fff');
     c.restore();
   });
 }
@@ -382,17 +347,22 @@ function logo(c: Ctx, s: Scene): void {
   c.restore();
 }
 
-export function drawCover(name: string, scale: number): HTMLCanvasElement {
+export function drawCover(name: string, px: number): HTMLCanvasElement {
+  scale = px;
   const s = SCENES[name];
   const [el, c] = canvas(s.w * scale, s.h * scale);
   c.scale(scale, scale);
   c.imageSmoothingQuality = 'high';
   const rng = new Rng(s.seed);
   const u = Math.min(s.w, s.h) / 800;
-  background(c, s, rng);
+  background(c, s);
   for (const [x, y, r, n] of s.gears) {
-    const g = paintGear(r, n);
-    soft(c, u, () => c.drawImage(g, x - g.width / 2, y - g.height / 2));
+    const g = lit(n > 13 ? 'gearA' : 'gearB', { k: (r / 80) * scale });
+    const d = (84 / 80) * r;
+    soft(c, u, () => {
+      c.filter = 'saturate(1.35) contrast(1.15)';
+      c.drawImage(g.img, x - d, y - d, d * 2, d * 2);
+    });
   }
   if (name !== 'square') funnel(c, s, rng);
   // small marbles flying from the spout to their own box
@@ -428,4 +398,4 @@ export function drawCover(name: string, scale: number): HTMLCanvasElement {
   for (const h of s.heroes) hero(c, h);
   return el;
 }
-(window as unknown as { drawCover: typeof drawCover }).drawCover = drawCover;
+Object.assign(window, { drawCover, loadArt });

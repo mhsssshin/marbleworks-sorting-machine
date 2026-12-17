@@ -13,7 +13,7 @@ it runs so every color lands in its own bin.
 - **Rating / platform target:** PEGI 3, initial download ≤ 1.5 MB, 200 marbles at 60 fps.
 
 > Status: **playable 1.0 build.** All 80 levels, the Machine of the Day, the workshop, the gallery and the
-> CrazyGames SDK v3 integration are in. Store covers and preview videos are still open, and the game has not been
+> CrazyGames SDK v3 integration are in. Store covers and preview videos are in `store_assets/`. The game has not been
 > submitted to the portal yet (see [`IMPROVEMENTS.md`](IMPROVEMENTS.md)).
 
 ## Run it
@@ -26,6 +26,8 @@ npm test             # physics determinism, scoring, save migration, layout, pro
 npx playwright install chromium   # once
 npm run test:e2e     # plays the built file on five desktop and phone viewports
 npm run verify       # all of the above
+npm run covers       # redraw the three store covers
+npm run previews     # re-record both preview videos (needs ffmpeg)
 npm run levels       # re-prove changed levels after editing scripts/level_specs.ts
 ```
 

@@ -107,6 +107,11 @@ test('title, level 1 by hand, pour, clear, next level', async ({ page }) => {
   expect((await state(page)).mode).toBe('run');
   await noOverlap(page);
   await expect(page.locator('#result')).toBeVisible({ timeout: 20000 });
+  // the sheet dims the whole screen and sits in its middle
+  const [dim, sheet, vp] = [(await page.locator('.modal').boundingBox())!, (await page.locator('#result').boundingBox())!, page.viewportSize()!];
+  expect([dim.width, dim.height]).toEqual([vp.width, vp.height]);
+  expect(Math.abs(sheet.y + sheet.height / 2 - vp.height / 2)).toBeLessThan(3);
+  expect(sheet.y).toBeGreaterThanOrEqual(0);
   const s2 = await state(page);
   expect(s2.rate).toBe(1);
   expect(s2.stars).toBe(3);

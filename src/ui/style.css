@@ -82,7 +82,7 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 
 #tools { position: absolute; display: flex; gap: 8px; transform: translate(-50%, 0); }
 #tools .btn { width: calc(46px * var(--u)); height: calc(44px * var(--u)); min-height: 0; padding: 0; }
-#sheets { position: relative; z-index: 2; }
+#sheets { position: absolute; inset: 0; z-index: 2; }
 #hand { position: absolute; width: 46px; height: 54px; margin: -6px 0 0 -14px; filter: drop-shadow(0 6px 5px rgba(40,15,0,.45)); }
 #hand svg { width: 100%; height: 100%; }
 #tip { position: absolute; transform: translate(-50%, -50%); padding: .35em .9em; border-radius: 20px; border: 3px solid var(--ink); background: var(--cream); font: 400 calc(19px * var(--u)) var(--disp); white-space: nowrap; box-shadow: 0 5px 12px rgba(30,12,0,.4); }

@@ -365,3 +365,26 @@ test('real touch: drag from the tray and turn with two fingers', async ({ page, 
   expect((q[0].r - p[0].r + 24) % 24).toBeGreaterThanOrEqual(2);
   expect(await page.evaluate(() => [visualViewport!.scale, scrollY])).toEqual([1, 0]);
 });
+
+test('the HUD clock fits its card on in-between window sizes', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'sizes are set here');
+  await open(page);
+  for (const [w, h, scale] of [[1024, 768, 1], [800, 600, 1], [700, 500, 1.3], [960, 540, 1.3], [1100, 620, 1.3]] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.evaluate((k) => {
+      (__mw.save() as unknown as { settings: { scale: number } }).settings.scale = k;
+      __mw.go(12);
+      dispatchEvent(new Event('resize'));
+    }, scale);
+    await page.waitForTimeout(150);
+    const cut = await page.evaluate(() => {
+      const r = document.createRange();
+      r.selectNodeContents(document.querySelector('#clock')!);
+      const text = r.getBoundingClientRect();
+      const card = document.querySelector('#stats')!.getBoundingClientRect();
+      return text.left < card.left || text.right > card.right - 3;
+    });
+    expect(cut, `${w}x${h} at ${scale}`).toBe(false);
+    await noOverlap(page);
+  }
+});

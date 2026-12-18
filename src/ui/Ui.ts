@@ -71,6 +71,9 @@ export class Ui {
     $('#combo').style.top = (land ? l.topR.y + l.topR.h + (small ? 8 : 20) : gap > 44 ? l.board.y - gap / 2 - 21 : l.board.y + 90 * l.scale) + 'px';
     this.trayKey = '';
     this.actKey = '';
+    // the card width changed: fit the clock and percentage again
+    this.texts.delete('#clock');
+    this.texts.delete('#rateText');
   }
 
   private text(sel: string, v: string): void {
@@ -83,19 +86,22 @@ export class Ui {
     this.text('#title b', a);
     this.text('#title span', b);
     // long names and long languages shrink instead of being cut
-    for (const s of ['#title b', '#title span']) {
-      const e = $(s);
-      e.style.fontSize = '';
-      const k = e.clientWidth / e.scrollWidth;
-      if (k < 1) e.style.fontSize = parseFloat(getComputedStyle(e).fontSize) * k * 0.98 + 'px';
-    }
+    fit($('#title b'));
+    fit($('#title span'));
   }
 
   stats(seconds: number, target: number, rate: number): void {
-    this.text('#clock', clock(seconds) + ' / ' + clock(target));
+    const c = clock(seconds) + ' / ' + clock(target);
+    const grew = c.length !== (this.texts.get('#clock') ?? '').length;
+    this.text('#clock', c);
+    // "10:00 / 12:30" is wider than "0:00 / 1:30": shrink it to the card instead of running out of it
+    if (grew) fit($('#clock'));
     const p = Math.floor(rate * 100) + '%';
     if (this.texts.get('#rateText') !== p) $('#bar i').style.width = rate * 100 + '%';
-    this.text('#rateText', p);
+    if (p.length !== (this.texts.get('#rateText') ?? '').length) {
+      this.text('#rateText', p);
+      fit($('#rateText'));
+    } else this.text('#rateText', p);
   }
 
   muteIcon(muted: boolean): void {
@@ -294,3 +300,11 @@ export const starRow = (n: number): string =>
         `<svg class="star" data-on="${i < n ? 1 : 0}" viewBox="0 0 24 24"><path stroke-linejoin="round" d="M12 2l3 6.600 7.200.800-5.400 4.800 1.600 7.100L12 17.700l-6.400 3.600 1.600-7.100L1.800 9.400 9 8.600z"/></svg>`,
     )
     .join('')}</div>`;
+
+/** Shrinks an element's text so that it fits its own box (the CSS size is the largest it gets). */
+function fit(e: HTMLElement): void {
+  e.style.fontSize = '';
+  if (!e.clientWidth) return;
+  const k = e.clientWidth / e.scrollWidth;
+  if (k < 1) e.style.fontSize = parseFloat(getComputedStyle(e).fontSize) * k * 0.97 + 'px';
+}

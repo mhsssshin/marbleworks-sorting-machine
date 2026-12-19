@@ -28,10 +28,22 @@ const EN = {
   i_splitter: 'Left, right, left, right…', i_bumper: 'Kicks marbles away, +1 point', i_gate: 'Its own colour falls through, the rest roll on',
   i_magnet: 'Pulls passing marbles closer', i_belt: 'Carries marbles along', i_fan: 'Blows marbles away from it', i_tramp: 'Throws marbles high',
   i_prism: 'Purple → red + blue. Green → yellow + blue', i_reverse: 'Red ⇄ green, blue ⇄ yellow',
+  rankTitle: "TODAY'S RANKING", rankMine: 'Your best today: {s} ({p}%)', rankNone: 'No score of yours today yet',
+  rankLocal: 'The world ranking shows on CrazyGames.', rankLoading: 'Loading…', rankFail: 'Ranking unavailable right now.',
+  rankEmpty: 'No scores yet today. Be the first!', nickPh: 'Nickname (1-20)', post: 'POST', skip: 'SKIP',
+  postNote: 'Only your nickname and score are saved. No login.', posted: 'Posted! #{n} today', postedOut: 'Posted!', postFail: 'Could not post this time.',
+  assist: 'Stuck? Three misses in a row. Take one free Tinker for your next pour.', assistTake: 'FREE TINKER +1', assistTaken: 'Ready for your next pour',
+  devStars: 'Stars per level (dev)', devNone: 'No results yet',
 };
 type Key = keyof typeof EN;
 
 const KO: Partial<Record<Key, string>> = {
+  rankTitle: '오늘의 순위', rankMine: '오늘 내 최고 기록: {s} ({p}%)', rankNone: '오늘 아직 기록이 없어요',
+  rankLocal: '세계 순위는 CrazyGames에서 볼 수 있어요.', rankLoading: '불러오는 중…', rankFail: '지금은 순위를 불러올 수 없어요.',
+  rankEmpty: '오늘 첫 기록의 주인공이 되어 보세요!', nickPh: '닉네임 (1~20자)', post: '등록', skip: '건너뛰기',
+  postNote: '닉네임과 점수만 저장돼요. 로그인은 없어요.', posted: '등록 완료! 오늘 {n}위', postedOut: '등록 완료!', postFail: '이번엔 등록하지 못했어요.',
+  assist: '3번 연속 막혔네요. 다음 시도에 손보기 1회를 무료로 드릴게요.', assistTake: '무료 손보기 +1', assistTaken: '다음 시도에 적용돼요',
+  devStars: '레벨별 별점 분포 (개발)', devNone: '아직 기록이 없어요',
   build: '만들기', pour: '붓기', tinker: '손보기', stop: '정지', undo: '되돌리기', clear: '비우기', hint: '힌트', parts2: '부품',
   levels: '레벨', daily: '오늘의 기계', workshop: '작업실', settings: '설정', paused: '일시정지', resume: '계속하기', restart: '다시 조립', menu: '메뉴',
   next: '다음 레벨', retry: '다시 하기', save: '설계도 저장', saved: '저장됨!', full: '보관함이 가득 찼어요', perfect: '완벽해요!', great: '훌륭해요!',

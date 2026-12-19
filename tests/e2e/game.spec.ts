@@ -388,3 +388,146 @@ test('the HUD clock fits its card on in-between window sizes', async ({ page }, 
     await noOverlap(page);
   }
 });
+
+// ---------------------------------------------------------------- v1.1 daily ranking + difficulty help
+type Mw11 = Mw & { runPost(): string; freeTinker(): boolean; starSummary(): { level: number; runs: number; s0: number }[] };
+const mw11 = (page: Page) => ({
+  runPost: () => page.evaluate(() => (__mw as Mw11).runPost()),
+  freeTinker: () => page.evaluate(() => (__mw as Mw11).freeTinker()),
+});
+
+async function playDaily(page: Page): Promise<void> {
+  await page.evaluate(() => (__mw as unknown as { openDaily(): void }).openDaily());
+}
+
+test('daily ranking offline (file://, no SDK): local best only, no form, zero network requests', async ({ page }) => {
+  const reqs: string[] = [];
+  page.on('request', (r) => { if (/^https?:/.test(r.url()) && !r.url().includes('crazygames-sdk-v3')) reqs.push(r.url()); });
+  const errors = await open(page);
+  await playDaily(page);
+  await expect(page.locator('#rankBox')).toHaveAttribute('data-state', 'local');
+  await expect(page.locator('#rankBox')).toContainText('No score of yours today yet');
+  await page.click('#d-play');
+  await page.evaluate(() => __mw.solve());
+  await page.waitForTimeout(60);
+  await page.click('#pour');
+  await page.evaluate(() => __mw.advance(5000));
+  await expect(page.locator('#result #rankBox')).toHaveAttribute('data-state', 'local');
+  await expect(page.locator('#result #rankBox')).toContainText('Your best today');
+  await expect(page.locator('#nick')).toHaveCount(0);
+  expect(reqs).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('daily ranking online (mocked): Top 20 of today, post once with a remembered nickname, skip always there', async ({ page }) => {
+  const errors = await open(page, 'offline', '?e2e&lang=en&lb=on');
+  const rows = Array.from({ length: 20 }, (_, i) => ({ nickname: i === 3 ? '<b>x</b>' : 'P' + i, score: 5000 - i * 200, wave: 90, created_at: '2026-12-19T01:00:00Z' }));
+  const calls: { method: string; url: string; body: string | null; key: string | undefined }[] = [];
+  await page.route(/supabase\.co/, (r) => {
+    const q = r.request();
+    calls.push({ method: q.method(), url: q.url(), body: q.postData(), key: q.headers().apikey });
+    return q.method() === 'POST' ? r.fulfill({ status: 201, body: '' }) : r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) });
+  });
+  await playDaily(page);
+  await expect(page.locator('#rankBox')).toHaveAttribute('data-state', 'ready');
+  await expect(page.locator('#rankBox ol.lb li')).toHaveCount(20);
+  await expect(page.locator('#rankBox ol.lb li').nth(3)).toContainText('<b>x</b>'); // text, never HTML
+  const get = new URL(calls[0].url);
+  expect([calls[0].method, get.searchParams.get('game_slug'), get.searchParams.get('mode'), calls[0].key]).toEqual(['GET', 'eq.marbleworks', 'eq.daily', 'sb_publishable_B2SaieIHhmnwywknUGgorA_pkfm-Fwh']);
+  await page.click('#d-play');
+  await page.evaluate(() => __mw.solve());
+  await page.waitForTimeout(60);
+  await page.click('#pour');
+  await page.evaluate(() => __mw.advance(5000));
+  await expect(page.locator('#result #nick')).toBeVisible();
+  await expect(page.locator('#result')).toContainText('Only your nickname and score are saved');
+  await expect(page.locator('#lb-post')).toBeDisabled();
+  await page.fill('#nick', '   ');
+  await expect(page.locator('#lb-post')).toBeDisabled();
+  await page.fill('#nick', '  Marble Max  ');
+  await page.press('#nick', 'r'); // typing never reaches the game keys (R = retry on the result)
+  await page.fill('#nick', '  Marble Max  ');
+  await page.click('#lb-post');
+  await expect(page.locator('#result .rank .ok')).toBeVisible();
+  const posts = calls.filter((c) => c.method === 'POST');
+  expect(posts).toHaveLength(1);
+  const body = JSON.parse(posts[0].body!);
+  expect([body.game_slug, body.mode, body.nickname, body.score > 0, body.wave >= 90]).toEqual(['marbleworks', 'daily', 'Marble Max', true, true]);
+  expect(await mw11(page).runPost()).toBe('sent');
+  await expect(page.locator('#lb-post')).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('marbleworks.lb.nick'))).toBe('Marble Max');
+
+  // next daily run: the nickname is remembered, and skip closes the form without a request
+  await page.click('#retry');
+  await page.evaluate(() => __mw.solve());
+  await page.waitForTimeout(60);
+  await page.click('#pour');
+  await page.evaluate(() => __mw.advance(5000));
+  await expect(page.locator('#nick')).toHaveValue('Marble Max');
+  await page.click('#lb-skip');
+  await expect(page.locator('#nick')).toHaveCount(0);
+  expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
+
+test('daily ranking: a failing or hanging endpoint falls back quietly and the game goes on', async ({ page }) => {
+  const errors = await open(page, 'offline', '?e2e&lang=en&lb=on');
+  await page.route(/supabase\.co/, (r) => r.fulfill({ status: 500, body: 'x' }));
+  await playDaily(page);
+  await expect(page.locator('#rankBox')).toHaveAttribute('data-state', 'failed');
+  await expect(page.locator('#rankBox')).toContainText('Ranking unavailable');
+  await page.click('#d-play');
+  expect((await state(page)).level).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('three misses in a row on a level offer one free Tinker (no ad); a clear resets the count', async ({ page }) => {
+  const errors = await open(page, 'mock');
+  await page.evaluate(() => {
+    __mw.go(5);
+    __mw.setParts([{ t: 'ramp', c: -1, x: 13, y: 20, r: 0 }]);
+  });
+  await page.waitForTimeout(80);
+  for (let i = 1; i <= 3; i++) {
+    await page.click('#pour');
+    await page.evaluate(() => __mw.advance(3000));
+    await expect(page.locator('#result')).toBeVisible({ timeout: 8000 });
+    expect((await state(page)).stars).toBe(0);
+    await expect(page.locator('#assist')).toHaveCount(i === 3 ? 1 : 0);
+    if (i < 3) await page.click('#retry');
+  }
+  expect(await page.evaluate(() => __mw.save() as unknown as { failStreak: Record<string, number> })).toMatchObject({ failStreak: { 5: 3 } });
+  const adsBefore = (await sdkLog(page)).filter((x) => x.startsWith('ad:')).length;
+  await page.click('#assist-take');
+  await expect(page.locator('#assist-take')).toBeDisabled();
+  expect(await mw11(page).freeTinker()).toBe(true);
+  await page.click('#retry');
+  const base = await page.evaluate(() => { __mw.solve(); return 0; });
+  await page.waitForTimeout(60);
+  await page.click('#pour');
+  const s = await state(page);
+  expect(s.tinkers).toBeGreaterThanOrEqual(2); // the level's charges + the free one
+  expect(await mw11(page).freeTinker()).toBe(false);
+  expect((await sdkLog(page)).filter((x) => x.startsWith('ad:')).length).toBe(adsBefore);
+  await page.evaluate(() => __mw.advance(5000));
+  await expect(page.locator('#result')).toBeVisible();
+  expect((await state(page)).stars).toBeGreaterThan(0);
+  const sv = await page.evaluate(() => __mw.save() as unknown as { failStreak: Record<string, number>; starLog: Record<string, number[]> });
+  expect(sv.failStreak['5']).toBeUndefined();
+  expect(sv.starLog['5'][0]).toBe(3);
+  expect(base).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('dev summary: ?dev and the ` key list stars per level, most failed first', async ({ page }) => {
+  const errors = await open(page, 'offline', '?e2e&lang=en&dev');
+  await page.evaluate(() => {
+    const s = __mw.save() as unknown as { starLog: Record<string, number[]> };
+    s.starLog = { 4: [0, 0, 1, 3], 12: [5, 1, 0, 0] };
+    __mw.go(3);
+  });
+  await page.keyboard.press('Backquote');
+  await expect(page.locator('#devStars')).toBeVisible();
+  await expect(page.locator('#devStars table.dev tr').nth(1)).toContainText('12');
+  expect(errors).toEqual([]);
+});

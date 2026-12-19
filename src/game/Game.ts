@@ -1,6 +1,8 @@
 import { Audio } from '../core/Audio';
 import { t, tk } from '../core/i18n';
 import { SaveData, SaveStore } from '../core/Save';
+import { browserHost, Leaderboard } from '../core/leaderboard';
+import { recordRun, starSummary } from './Assist';
 import { BOARD_H, FIXED_DT, MAX_FRAME_DT } from '../physics/World';
 import { Renderer } from '../render/Renderer';
 import { MARBLE } from '../render/textures';
@@ -59,6 +61,14 @@ export class Game {
   private fails = 0;
   private bonusRamps = 0;
   private adTinkerUsed = false;
+  /** v1.1 difficulty help: a free Tinker taken after three misses in a row, added at the next pour */
+  freeTinker = false;
+  /** v1.1 optional daily ranking; requests only on CrazyGames / the owner's portal (see core/leaderboard.ts) */
+  readonly lb = new Leaderboard(browserHost(() => sdk.env, /[?&]e2e/.test(location.search) && /[?&]lb=on/.test(location.search)));
+  /** the daily run's post state: one post per run at most */
+  runPost: 'ask' | 'sending' | 'sent' | 'failed' | 'skipped' = 'skipped';
+  /** dev mode (vite dev server, or ?dev) shows the stars-per-level summary on the ` key */
+  readonly dev = import.meta.env.DEV || /[?&]dev/.test(location.search);
   private slateUsed = false;
   private clearsSinceAd = 0;
   private paused = false;
@@ -167,6 +177,7 @@ export class Game {
     this.fails = 0;
     this.bonusRamps = 0;
     this.adTinkerUsed = false;
+    this.freeTinker = false;
     this.slateUsed = false;
     this.paused = false;
     this.binPunch = l.bins.map(() => 0);
@@ -227,6 +238,10 @@ export class Game {
     this.machine = new Machine(this.level, this.parts, opt);
     this.mode = 'run';
     this.tinkers = daily ? 2 : tinkerCharges(this.save);
+    if (this.freeTinker && !daily) {
+      this.tinkers++;
+      this.freeTinker = false;
+    }
     this.tinkerMode = false;
     this.adTinkerUsed = false;
     this.slateUsed = false;
@@ -258,6 +273,7 @@ export class Game {
     if (id === 1 && r.stars === 0) r.stars = 1;
     let earned = r.coins;
     let best = false;
+    let assist = false;
     const firstPerfect = r.perfect && s.stats.happy === 0;
     if (id === DAILY_ID) {
       const today = this.today();
@@ -287,7 +303,10 @@ export class Game {
       }
       best = r.stars > 0 && r.score > (s.best[id] ?? 0);
       if (best) s.best[id] = r.score;
+      // the free Tinker is not offered on level 1 (it cannot be failed) or while one is already waiting
+      assist = recordRun(s, id, r.stars) && id > 1 && !this.freeTinker;
     }
+    this.runPost = id === DAILY_ID && r.score > 0 ? 'ask' : 'skipped';
     s.coins += earned;
     for (const p of new Set(this.parts.map((q) => q.t))) s.codex[p] = (s.codex[p] ?? 0) + m.sorted;
     if (r.stars > 0) {
@@ -307,7 +326,7 @@ export class Game {
     this.screens.result(r, {
       jam: m.jammed, earned, best,
       slate: r.stars === 0 && !this.slateUsed && m.sorted / m.total >= 0.6,
-      canSave: id !== DAILY_ID, last: id === LEVELS.length,
+      canSave: id !== DAILY_ID, last: id === LEVELS.length, assist, daily: id === DAILY_ID,
     });
   }
   lastResult: RunResult | null = null;
@@ -416,6 +435,15 @@ export class Game {
   }
   showHint(): void {
     this.hints = Math.min(this.level.sol.length, this.hints + 1);
+  }
+  /** the free Tinker after three misses in a row: added to the next pour, no ad */
+  takeAssist(): void {
+    this.freeTinker = true;
+    this.audio.coin();
+  }
+  /** levels by how often they are failed (dev summary) */
+  starSummary(): ReturnType<typeof starSummary> {
+    return starSummary(this.save);
   }
   extraAvailable(): boolean {
     return this.level.id >= 5 && !this.bonusRamps;
@@ -806,6 +834,11 @@ export class Game {
       return;
     }
     if (k === 'm') return this.toggleMute();
+    if (k === '`' && this.dev) {
+      if (!this.ui.modal && (this.mode === 'build' || this.mode === 'run')) this.openMenu();
+      this.screens.devStars();
+      return;
+    }
     if (this.ui.modal) {
       if (k === 'r' && this.mode === 'result') this.retry();
       else if ((k === ' ' || k === 'enter') && this.mode === 'result') document.querySelector<HTMLElement>('#next')?.click();
@@ -1094,6 +1127,13 @@ export class Game {
         }
       },
       save: () => this.save,
+      starSummary: () => this.starSummary(),
+      freeTinker: () => this.freeTinker,
+      runPost: () => this.runPost,
+      openDaily: () => {
+        for (let i = 1; i <= 9; i++) this.save.stars[i] ??= 1;
+        this.screens.daily();
+      },
     };
   }
 }

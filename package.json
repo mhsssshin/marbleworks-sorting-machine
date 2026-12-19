@@ -1,7 +1,7 @@
 {
   "name": "marbleworks-sorting-machine",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "description": "Marbleworks - The Sorting Machine: a level-based gravity sorting puzzle for CrazyGames (HTML5 Canvas 2D, SDK v3).",
   "engines": {
@@ -15,10 +15,11 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "levels": "tsx scripts/gen_levels.ts",
-    "verify": "npm run typecheck && npm test && npm run build && npm run test:e2e",
+    "verify": "npm run typecheck && npm test && npm run build && npm run test:e2e && npm run check:single",
     "art": "node scripts/art/bake.mjs",
     "covers": "node scripts/make_covers.mjs",
-    "previews": "npm run build && node scripts/make_previews.mjs"
+    "previews": "npm run build && node scripts/make_previews.mjs",
+    "check:single": "node scripts/check_single.mjs"
   },
   "devDependencies": {
     "@fontsource/lilita-one": "^5.3.1",

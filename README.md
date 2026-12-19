@@ -53,7 +53,23 @@ in-game hints. After changing physics or parts, delete `scripts/.solved/` and ru
 - The PRD asks for zero texture files. The art upgrade bakes 3D models into nine WebP pictures (about 0.65 MB) instead. They are
   inlined, so the game is still one request and 1.05 MB of the 1.5 MB budget. Parts are stored unlit and lit at runtime
   (`src/render/Art.ts`), so the light stays in the top left corner however a part is turned.
-- Daily results are kept as a local best. There is no global ranking, and part skins are not in yet.
+- Daily results keep a local best, plus an optional global daily ranking (see below). Part skins are not in yet.
+
+## v1.1 — daily ranking and difficulty help
+
+- **Daily global ranking (optional)**: the daily sheet and the daily result show **today's Top 20** (UTC day, best score first, sort rate beside it) and your own best today.
+  - Posting is optional. Pick a nickname (1–20 characters; the last one is remembered on this device), or press **Skip**, which is always there.
+  - One post per run.
+  - A short note says that only the nickname and score are stored. There is no login.
+  - It uses one shared Supabase table (`game_slug` `marbleworks`, mode `daily`, the sort rate in `wave`) and only SELECTs and INSERTs. Code: `src/core/leaderboard.ts`.
+  - Requests are made only on CrazyGames (SDK environment `crazygames`) or the owner's portal, and only while `navigator.onLine`.
+  - Each request is aborted after 3.5 s. It never throws and logs at most one warning line.
+  - Offline, in the file:// build or without the SDK, only the local best shows.
+  - `?e2e&lb=on` forces the online path for tests.
+- **Difficulty help**: the save keeps the number of misses in a row per level. Every third miss offers one **free Tinker** for the next pour, with no ad. A clear resets the count.
+- **Stars per level**: every result is also tallied per level (0–3★), locally. In dev mode (`npm run dev`, or `?dev`), the `` ` `` key shows them, most-failed level first (also `console.table`).
+- **Single-file check**: `npm run check:single` makes sure `dist/index.html` only contains the allowed URLs (the SDK script and the ranking endpoint). It then plays a daily run from file:// and with the browser offline, and requires zero network requests. `npm run verify` now ends with it.
+- Save stays `v: 2`; `failStreak` and `starLog` are added and cleaned on load.
 
 ## Core loop
 

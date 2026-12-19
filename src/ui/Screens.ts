@@ -1,4 +1,5 @@
 import { fmt, partInfo, partName, t, tk } from '../core/i18n';
+import { cleanNick, loadNick, NICK_MAX, placeOf, storeNick } from '../core/leaderboard';
 import { decodeBlueprint } from '../game/Blueprint';
 import type { Game } from '../game/Game';
 import { LEVELS } from '../game/Levels';
@@ -23,7 +24,7 @@ export class Screens {
     $('[data-close]', s).onclick = () => this.g.closeMenu();
   }
 
-  result(r: RunResult, o: { jam: boolean; earned: number; best: boolean; slate: boolean; canSave: boolean; last: boolean }): void {
+  result(r: RunResult, o: { jam: boolean; earned: number; best: boolean; slate: boolean; canSave: boolean; last: boolean; assist?: boolean; daily?: boolean }): void {
     const g = this.g;
     const win = r.stars > 0;
     const title = !win ? (o.jam ? t('fail') : t('almost')) : r.perfect ? t('perfect') : r.stars >= 2 ? t('great') : t('good');
@@ -57,6 +58,21 @@ export class Screens {
       const b = btn('slate', 'hot', ready ? `${ICON.ad} ${t('adSlate')}` : `<span class="sub">${t('unavailable')}</span>`, () => void g.cleanSlate());
       b.disabled = !ready;
       if (ready) row.after(el(`<p><small>${t('adSlateInfo')}</small></p>`));
+    }
+    if (o.assist && !win) {
+      const box = el(`<div class="assist" id="assist"><p>${t('assist')}</p><button class="btn green" id="assist-take">${ICON.play} ${t('assistTake')}</button></div>`);
+      const take = $<HTMLButtonElement>('#assist-take', box);
+      take.onclick = () => {
+        g.takeAssist();
+        take.disabled = true;
+        take.textContent = t('assistTaken');
+      };
+      row.after(box);
+    }
+    if (o.daily) {
+      const box = el('<div class="rank" id="rankBox"></div>');
+      s.append(box);
+      this.rankBox(box, { score: r.score, rate: r.rate });
     }
     if (win && o.canSave) {
       const b = el(`<button class="link" id="save-bp">${t('save')}</button>`);
@@ -157,8 +173,9 @@ export class Screens {
     c.style.cssText = 'width:130px;height:150px;border:3px solid #a8752c;border-radius:12px;align-self:center;box-shadow:0 4px 9px rgba(60,25,0,.4)';
     const s = this.sheet(`${this.head(t('daily'))}<p>${today} UTC · ${t('streak', { n: d.streak })}</p><p>${t('dailyInfo')}</p>
       <p>${mine ? `${t('dailyBest', { p: Math.floor(d.rate * 100) })} · ${t('score')} ${fmt(d.score)}` : t('reward', { n: 150 })}</p>
-      <button class="btn green" id="d-play">${ICON.play}${t('play')}</button>`);
+      <button class="btn green" id="d-play">${ICON.play}${t('play')}</button><div class="rank" id="rankBox"></div>`);
     $('.head', s).after(c);
+    this.rankBox($('#rankBox', s), null);
     this.closable(s);
     $('#d-play', s).onclick = () => g.startDaily();
   }
@@ -240,6 +257,105 @@ export class Screens {
       g.renderer.icon($<HTMLCanvasElement>('canvas', e), { t: p, c: p === 'gate' ? 0 : -1 }, 64);
       list.append(e);
     }
+  }
+
+  /**
+   * Today's ranking: Top 20 + the player's own best. Offline / outside CrazyGames only the local best shows.
+   * With `post` (a daily result) the player may post once: nickname 1-20 characters, skip is always there.
+   */
+  rankBox(box: HTMLElement, post: { score: number; rate: number } | null): void {
+    const g = this.g;
+    const d = g.save.daily;
+    const today = g.today();
+    const mine = d.date === today && d.score > 0 ? t('rankMine', { s: fmt(d.score), p: Math.floor(d.rate * 100) }) : t('rankNone');
+    const head = `<h3>${t('rankTitle')}</h3><p class="mine">${mine}</p>`;
+    if (!g.lb.online) {
+      box.innerHTML = `${head}<p><small>${t('rankLocal')}</small></p>`;
+      box.dataset.state = 'local';
+      return;
+    }
+    box.innerHTML = `${head}<div class="post"></div><ol class="lb"><li class="note">${t('rankLoading')}</li></ol>`;
+    box.dataset.state = 'loading';
+    const list = $('ol', box);
+    const load = async (fresh: boolean): Promise<void> => {
+      const res = await g.lb.top(today, fresh);
+      if (!box.isConnected) return;
+      if (!res.ok) {
+        list.innerHTML = `<li class="note">${t('rankFail')}</li>`;
+        box.dataset.state = 'failed';
+        return;
+      }
+      box.dataset.state = 'ready';
+      list.innerHTML = res.rows.length
+        ? res.rows.map((r, i) => `<li><i>${i + 1}</i><span></span><b>${fmt(r.score)}</b><small>${r.rate}%</small></li>`).join('')
+        : `<li class="note">${t('rankEmpty')}</li>`;
+      // nicknames are other people's text: set as text, never as HTML
+      list.querySelectorAll('li span').forEach((e, i) => (e.textContent = res.ok ? res.rows[i].nickname : ''));
+      if (post && g.runPost === 'sent') {
+        const nick = loadNick();
+        const i = res.rows.findIndex((r) => r.nickname === nick && r.score === post.score);
+        if (i >= 0) list.querySelectorAll('li')[i]?.classList.add('me');
+      }
+    };
+    void load(false);
+    if (!post) return;
+    const area = $('.post', box);
+    const form = (): void => {
+      if (g.runPost !== 'ask') return;
+      area.innerHTML = `<div class="nick"><input id="nick" maxlength="${NICK_MAX}" autocomplete="off" spellcheck="false" placeholder="${t('nickPh')}">
+        <button class="btn green" id="lb-post">${t('post')}</button><button class="btn" id="lb-skip">${t('skip')}</button></div><p><small>${t('postNote')}</small></p>`;
+      const input = $<HTMLInputElement>('#nick', area);
+      const send = $<HTMLButtonElement>('#lb-post', area);
+      input.value = loadNick();
+      const check = (): void => {
+        send.disabled = !cleanNick(input.value);
+      };
+      check();
+      input.oninput = check;
+      input.onkeydown = (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter' && !send.disabled) send.click();
+      };
+      $('#lb-skip', area).onclick = () => {
+        if (g.runPost !== 'ask') return;
+        g.runPost = 'skipped';
+        area.innerHTML = '';
+      };
+      send.onclick = async () => {
+        const nick = cleanNick(input.value);
+        if (!nick || g.runPost !== 'ask') return;
+        g.runPost = 'sending';
+        storeNick(nick);
+        area.innerHTML = `<p class="note">${t('rankLoading')}</p>`;
+        const res = await g.lb.post(nick, post.score, post.rate);
+        g.runPost = res.ok ? 'sent' : 'failed';
+        if (!box.isConnected) return;
+        if (!res.ok) {
+          area.innerHTML = `<p class="note">${t('postFail')}</p>`;
+          return;
+        }
+        const top = await g.lb.top(today, true);
+        const n = top.ok ? placeOf(top.rows.filter((r) => !(r.nickname === nick && r.score === post.score)), post.score) : null;
+        area.innerHTML = `<p class="ok">${n ? t('posted', { n }) : t('postedOut')}</p>`;
+        void load(false);
+      };
+    };
+    form();
+  }
+
+  /** dev mode: results per level by stars, the most failed first (where players get stuck) */
+  devStars(): void {
+    const rows = this.g.starSummary();
+    const body = rows.length
+      ? `<table class="dev"><tr><th>Lv</th><th>runs</th><th>0★</th><th>1★</th><th>2★</th><th>3★</th><th>fail</th><th>streak</th></tr>${rows
+          .slice(0, 30)
+          .map((r) => `<tr><td>${r.level}</td><td>${r.runs}</td><td>${r.s0}</td><td>${r.s1}</td><td>${r.s2}</td><td>${r.s3}</td><td>${Math.round(r.failRate * 100)}%</td><td>${r.streak}</td></tr>`)
+          .join('')}</table>`
+      : `<p>${t('devNone')}</p>`;
+    const s = this.sheet(`${this.head(t('devStars'))}<div class="scroll">${body}</div>`, true);
+    s.id = 'devStars';
+    this.closable(s);
+    console.table(rows);
   }
 
   /** Two equally sized choices: the ad, and the way on without it. */

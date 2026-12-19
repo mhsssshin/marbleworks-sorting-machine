@@ -103,6 +103,11 @@ export class CrazyGamesSdk {
     }
   }
 
+  /** 'crazygames' on the portal, 'local' in its dev mode, '' without the SDK (file://, other sites) */
+  get env(): string {
+    return this.sdk?.environment ?? '';
+  }
+
   get locale(): string {
     let l: string | undefined;
     this.call((s) => (l = s.user?.systemInfo?.locale));

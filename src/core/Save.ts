@@ -21,6 +21,10 @@ export interface SaveData {
   settings: { mute: boolean; scale: number; marks: boolean; low: boolean };
   /** anonymous local counters, never sent anywhere */
   stats: { runs: number; clears: number; tinkers: number; saves: number; threeStars: number; happy: number };
+  /** failures in a row per level (cleared on a clear); every third offers a free Tinker */
+  failStreak: Record<string, number>;
+  /** results per level by stars [0★, 1★, 2★, 3★], local only, for the dev summary of where players get stuck */
+  starLog: Record<string, number[]>;
 }
 
 export function defaultSave(): SaveData {
@@ -36,6 +40,8 @@ export function defaultSave(): SaveData {
     codex: {},
     settings: { mute: false, scale: 1, marks: false, low: false },
     stats: { runs: 0, clears: 0, tinkers: 0, saves: 0, threeStars: 0, happy: 0 },
+    failStreak: {},
+    starLog: {},
   };
 }
 
@@ -48,6 +54,17 @@ const int = (v: unknown, lo: number, hi: number, d: number): number => Math.floo
 function numMap(v: unknown, lo: number, hi: number): Record<string, number> {
   const out: Record<string, number> = {};
   if (isObj(v)) for (const k of Object.keys(v)) if (typeof v[k] === 'number') out[k] = int(v[k], lo, hi, lo);
+  return out;
+}
+
+function starLogOf(v: unknown): Record<string, number[]> {
+  const out: Record<string, number[]> = {};
+  if (!isObj(v)) return out;
+  for (const k of Object.keys(v)) {
+    const a = v[k];
+    if (!/^\d{1,3}$/.test(k) || !Array.isArray(a) || a.length !== 4) continue;
+    out[k] = a.map((n) => int(n, 0, 1e7, 0));
+  }
   return out;
 }
 
@@ -94,6 +111,8 @@ export function migrate(raw: unknown): SaveData | null {
       threeStars: int(stats.threeStars, 0, 1e9, d.stats.threeStars),
       happy: int(stats.happy, 0, 1e9, 0),
     },
+    failStreak: numMap(raw.failStreak, 0, 1e6),
+    starLog: starLogOf(raw.starLog),
   };
 }
 

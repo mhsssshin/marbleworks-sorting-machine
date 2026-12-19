@@ -172,3 +172,30 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
   .row2 > .btn { min-height: calc(46px * var(--u)); }
 }
 @media (prefers-reduced-motion: reduce) { .pulse, .item.spot::after, .sheet, .modal, .logo, #toast { animation: none; } }
+
+/* v1.1 daily ranking + difficulty help */
+.rank { display: flex; flex-direction: column; gap: 6px; border-top: 2px dashed rgba(120, 66, 14, .35); padding-top: 8px; }
+.rank h3 { margin: 0; text-align: center; font: 400 calc(19px * var(--u)) var(--disp); }
+.rank .mine { font-weight: 800; font-size: calc(14px * var(--u)); }
+.rank .note, .rank .ok { text-align: center; list-style: none; font-size: calc(13px * var(--u)); opacity: .8; }
+.rank .ok { color: #0f8f80; font-weight: 800; opacity: 1; }
+ol.lb { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 14px; font-size: calc(13px * var(--u)); }
+ol.lb li { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 1px 4px; border-radius: 6px; }
+ol.lb li i { font-style: normal; font-weight: 800; color: #a8752c; min-width: 1.6em; text-align: right; }
+ol.lb li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ol.lb li small { opacity: .65; }
+ol.lb li.me { background: rgba(15, 143, 128, .18); }
+ol.lb li.note { grid-column: 1 / -1; justify-content: center; }
+.rank .nick { display: flex; gap: 8px; }
+.rank .nick input { flex: 1; min-width: 0; font: 800 calc(15px * var(--u)) Nunito, sans-serif; padding: .45em .7em; border-radius: 10px; border: 2px solid #a8752c; background: #fff8ea; color: #3a2208; user-select: text; -webkit-user-select: text; }
+.rank .nick .btn { min-height: calc(44px * var(--u)); padding: .2em .9em; }
+.assist { display: flex; flex-direction: column; gap: 6px; align-items: center; padding: 8px; border-radius: 12px; background: rgba(15, 143, 128, .12); }
+table.dev { width: 100%; border-collapse: collapse; font-size: calc(13px * var(--u)); }
+table.dev th, table.dev td { padding: 2px 6px; text-align: right; border-bottom: 1px solid rgba(120, 66, 14, .25); }
+@media (max-width: 420px) { ol.lb { grid-template-columns: 1fr; } }
+/* the list scrolls inside the box so the sheet (and the post buttons) always fit the screen */
+#result, .sheet:has(> div > #rankBox), .sheet:has(#rankBox) { overflow-y: auto; scrollbar-width: none; }
+.rank { flex: 0 1 auto; min-height: 0; }
+ol.lb { overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; max-height: calc(132px * var(--u)); min-height: calc(40px * var(--u)); }
+ol.lb li { touch-action: pan-y; }
+@media (max-height: 520px) { ol.lb { max-height: calc(72px * var(--u)); } .rank h3 { display: none; } }

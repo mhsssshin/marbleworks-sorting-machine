@@ -18,7 +18,7 @@ export class Screens {
     return this.g.ui.open(el(`<div>${html}</div>`), wide);
   }
   private head(title: string): string {
-    return `<div class="head"><h2>${title}</h2>${coins(this.g.save.coins)}<button class="btn sq" data-close aria-label="Close">${ICON.close}</button></div>`;
+    return `<div class="head"><h2>${title}</h2>${coins(this.g.save.coins)}<button class="btn sq" data-close aria-label="${t('close')}">${ICON.close}</button></div>`;
   }
   private closable(s: HTMLElement): void {
     $('[data-close]', s).onclick = () => this.g.closeMenu();
@@ -115,7 +115,8 @@ export class Screens {
       <div class="opt"><span>${t('sound')}</span><button class="btn" id="o-mute">${t(o.mute ? 'off' : 'on')}</button></div>
       <div class="opt"><span>${t('marks')}</span><button class="btn" id="o-marks">${t(o.marks ? 'on' : 'off')}</button></div>
       <div class="opt"><span>${t('scale')}</span><button class="btn" id="o-scale">${Math.round(o.scale * 100)}%</button></div>
-      <div class="opt"><span>${t('low')}</span><button class="btn" id="o-low">${t(o.low ? 'on' : 'off')}</button></div></div>`);
+      <div class="opt"><span>${t('low')}</span><button class="btn" id="o-low">${t(o.low ? 'on' : 'off')}</button></div></div>
+      <p><small class="ver">v1.1.0</small></p>`);
     this.closable(s);
     const bind = (id: string, fn: () => void): void => {
       $(id, s).onclick = () => {
@@ -363,7 +364,7 @@ export class Screens {
     const g = this.g;
     const ready = sdk.adState === 'ready';
     const tinker = kind === 'tinker';
-    const s = this.sheet(`<div class="head"><h2>${t(tinker ? 'adTinker' : 'adParts')}</h2><button class="btn sq" data-close aria-label="Close">${ICON.close}</button></div>
+    const s = this.sheet(`<div class="head"><h2>${t(tinker ? 'adTinker' : 'adParts')}</h2><button class="btn sq" data-close aria-label="${t('close')}">${ICON.close}</button></div>
       <p>${t(tinker ? 'tinkerInfo' : 'partsInfo')}</p>
       <div class="row2"><button class="btn green" id="offer-ad" ${ready ? '' : 'disabled'}>${ready ? `${ICON.ad} ${tinker ? '+1' : '+2'}` : `<span class="sub">${t('unavailable')}</span>`}</button>
       <button class="btn green" id="offer-alt">${tinker ? t('noTinker') : `${ICON.coin} ${price}`}</button></div>`);

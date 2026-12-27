@@ -1,6 +1,7 @@
 import { clock, fmt, t } from '../core/i18n';
 import type { Game } from '../game/Game';
 import { parseKey } from '../game/types';
+import { sdk } from '../sdk/CrazyGames';
 import { ICON } from './icons';
 import { Layout, Rect } from './layout';
 
@@ -155,7 +156,7 @@ export class Ui {
     const run = g.mode === 'run';
     const s = run
       ? { run, tinkers: g.tinkers, on: g.tinkerMode, fast: g.speed, slow: g.slowReady(), over: !!g.machine?.over }
-      : { run, n: g.parts.length, undo: g.undo.length > 0, hint: g.hintAvailable(), extra: g.extraAvailable(), tut: g.tutorialLock() };
+      : { run, n: g.parts.length, undo: g.undo.length > 0, hint: g.hintAvailable(), extra: g.extraAvailable(), tut: g.tutorialLock(), ad: g.adHintOffered(), wait: g.adHintWait(), can: sdk.canReward };
     const key = JSON.stringify(s);
     if (key === this.actKey) return;
     this.actKey = key;
@@ -175,6 +176,11 @@ export class Ui {
         add('clear', ICON.trash, t('clear'), () => g.clearParts(), { off: !g.parts.length });
         if (g.hintAvailable()) add('hint', ICON.bulb, t('hint'), () => g.showHint(), { cls: 'teal' });
         if (g.extraAvailable()) add('extra', ICON.plus, t('parts2'), () => g.offerParts(), { cls: 'green' });
+        if (g.adHintOffered()) {
+          const wait = g.adHintWait();
+          // without an ad the button looks dimmed but still answers with a note
+          add('adhint', ICON.video, t('hintAd'), () => void g.adHint(), { cls: sdk.canReward ? 'teal' : 'noad', off: wait > 0, badge: wait ? wait + 's' : 'AD' });
+        }
       }
       main = el(`<button class="btn hot main${g.parts.length ? ' pulse' : ''}" id="pour">${ICON.play}${t('pour')}</button>`) as HTMLButtonElement;
       main.disabled = !g.parts.length;

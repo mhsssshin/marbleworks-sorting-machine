@@ -108,6 +108,11 @@ export class CrazyGamesSdk {
     return this.sdk?.environment ?? '';
   }
 
+  /** a rewarded ad can be offered now: the SDK has ads and the browser is online */
+  get canReward(): boolean {
+    return this.adState === 'ready' && !(typeof navigator !== 'undefined' && navigator.onLine === false);
+  }
+
   get locale(): string {
     let l: string | undefined;
     this.call((s) => (l = s.user?.systemInfo?.locale));

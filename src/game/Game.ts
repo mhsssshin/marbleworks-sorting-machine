@@ -15,6 +15,7 @@ import { DEMO } from './demo';
 import { DAILY_ID, dailyLevel, LEVELS, utcDate } from './Levels';
 import { Machine, MachineOptions } from './Machine';
 import { canPlace, CELL, footprint, PART_TYPES, PARTS, rotateStep } from './Parts';
+import { HINT_AD_COOLDOWN, nextReveal, secondsLeft } from './Rewards';
 import { RunResult, scoreRun } from './Scoring';
 import { budgetOf, LevelDef, Part, parseKey, partKey, PartType, totalOf, unpack } from './types';
 import { buy, gallerySlots, lockerParts, lvl, pourSlow, SLOW_COOLDOWN, slowSeconds, tinkerCharges, UpgradeId } from './Upgrades';
@@ -59,6 +60,8 @@ export class Game {
   private armed = '';
   private hints = 0;
   private fails = 0;
+  /** end of the hint ad cooldown (ms timestamp); it carries over between levels */
+  private hintAdUntil = 0;
   private bonusRamps = 0;
   private adTinkerUsed = false;
   /** v1.1 difficulty help: a free Tinker taken after three misses in a row, added at the next pour */
@@ -226,7 +229,7 @@ export class Game {
   }
 
   pour(): void {
-    if (this.mode !== 'build' || !this.parts.length || this.ui.modal) return;
+    if (this.mode !== 'build' || !this.parts.length || this.ui.modal || this.adPaused) return;
     this.audio.unlock();
     this.drag = null;
     this.armed = '';
@@ -426,7 +429,7 @@ export class Game {
   /** Solution parts still missing from the board, in the order they are revealed. */
   hintParts(): Part[] {
     if (this.level.id === DAILY_ID && !this.hints) return [];
-    const sol = this.level.sol.map(unpack).sort((a, b) => a.y - b.y);
+    const sol = this.revealOrder();
     const shown = sol.slice(0, this.level.id === 1 ? 1 : this.hints);
     return shown.filter((h) => !this.parts.some((p) => same(p, h)));
   }
@@ -435,6 +438,28 @@ export class Game {
   }
   showHint(): void {
     this.hints = Math.min(this.level.sol.length, this.hints + 1);
+  }
+  private revealOrder(): Part[] {
+    return this.level.sol.map(unpack).sort((a, b) => a.y - b.y);
+  }
+  /** The HUD hint ad: not on level 1 or the daily, and only while there is a part left to reveal. */
+  adHintOffered(): boolean {
+    return this.level.id > 1 && nextReveal(this.revealOrder(), this.parts, this.hints) > 0;
+  }
+  adHintWait(): number {
+    return secondsLeft(this.hintAdUntil, Date.now());
+  }
+  /** Without an ad nothing is given: a short note points to the free hint, which works as before. */
+  async adHint(): Promise<void> {
+    if (this.mode !== 'build' || this.ui.modal || this.adPaused || !this.adHintOffered() || this.adHintWait()) return;
+    const level = this.level;
+    if (!sdk.canReward || !(await sdk.showAd('rewarded'))) {
+      this.ui.toast(t('hintNoAd'));
+      return;
+    }
+    this.hintAdUntil = Date.now() + HINT_AD_COOLDOWN;
+    if (this.level !== level) return;
+    this.hints = nextReveal(this.revealOrder(), this.parts, this.hints) || this.hints;
   }
   /** the free Tinker after three misses in a row: added to the next pour, no ad */
   takeAssist(): void {
@@ -823,7 +848,7 @@ export class Game {
 
   private key(e: KeyboardEvent): void {
     const typing = (e.target as HTMLElement).tagName === 'INPUT';
-    if (typing) return;
+    if (typing || this.adPaused) return;
     if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault();
     if (e.repeat) return;
     this.audio.unlock();
@@ -1127,6 +1152,7 @@ export class Game {
         }
       },
       save: () => this.save,
+      hintParts: () => this.hintParts(),
       starSummary: () => this.starSummary(),
       freeTinker: () => this.freeTinker,
       runPost: () => this.runPost,

@@ -34,6 +34,7 @@ const EN = {
   postNote: 'Only your nickname and score are saved. No login.', posted: 'Posted! #{n} today', postedOut: 'Posted!', postFail: 'Could not post this time.',
   assist: 'Stuck? Three misses in a row. Take one free Tinker for your next pour.', assistTake: 'FREE TINKER +1', assistTaken: 'Ready for your next pour',
   devStars: 'Stars per level (dev)', devNone: 'No results yet', close: 'Close',
+  hintAd: 'Watch an ad for a hint', hintNoAd: 'No ad now. Miss once for a free hint.',
 };
 type Key = keyof typeof EN;
 
@@ -63,6 +64,7 @@ const KO: Partial<Record<Key, string>> = {
   belt: '벨트', fan: '선풍기', tramp: '트램펄린', prism: '프리즘', reverse: '반전문', i_ramp: '기울인 쪽으로 굴려요', i_funnel: '구슬을 모아 똑바로 떨어뜨려요',
   i_chute: '튀는 구슬을 받아 흘려요', i_splitter: '왼쪽, 오른쪽, 번갈아 보내요', i_bumper: '구슬을 튕겨요, +1점', i_gate: '같은 색만 통과하고 나머지는 굴러가요', i_magnet: '지나가는 구슬을 끌어당겨요',
   i_belt: '구슬을 실어 날라요', i_fan: '구슬을 바람으로 밀어요', i_tramp: '구슬을 높이 튕겨요', i_prism: '보라 → 빨강+파랑, 초록 → 노랑+파랑', i_reverse: '빨강 ⇄ 초록, 파랑 ⇄ 노랑',
+  hintAd: '광고 보고 힌트', hintNoAd: '지금은 광고가 없어요. 한 번 실패하면 무료 힌트!',
 };
 
 let ko = false;

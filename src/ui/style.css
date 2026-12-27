@@ -173,6 +173,11 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 }
 @media (prefers-reduced-motion: reduce) { .pulse, .item.spot::after, .sheet, .modal, .logo, #toast { animation: none; } }
 
+/* rewarded hint button: five keys still leave room for POUR on a narrow phone */
+.btn.noad { filter: grayscale(.85) brightness(.9); }
+.port #actions .row:has(> :nth-child(5)) { gap: 5px; }
+.port #actions .row:has(> :nth-child(5)) .sq { width: calc(40px * var(--u)); min-width: calc(40px * var(--u)); }
+
 /* v1.1 daily ranking + difficulty help */
 .rank { display: flex; flex-direction: column; gap: 6px; border-top: 2px dashed rgba(120, 66, 14, .35); padding-top: 8px; }
 .rank h3 { margin: 0; text-align: center; font: 400 calc(19px * var(--u)) var(--disp); }

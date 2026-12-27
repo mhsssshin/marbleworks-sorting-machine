@@ -11,6 +11,7 @@ export const ICON = {
   trash: svg('<path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/>'),
   undo: svg('<path d="M9 5L4 10l5 5"/><path d="M4 10h9a6 6 0 0 1 0 12h-2"/>'),
   bulb: svg('<path d="M9 17a7 7 0 1 1 6 0v2H9zM10 22h4"/>'),
+  video: svg('<rect x="3" y="6" width="12" height="12" rx="2.5" fill="currentColor"/><path d="M15 11l6-4v10l-6-4z" fill="currentColor"/>'),
   plus: svg('<path d="M12 5v14M5 12h14" stroke-width="3.6"/>'),
   left: svg('<path d="M15 5l-7 7 7 7"/>'),
   right: svg('<path d="M9 5l7 7-7 7"/>'),

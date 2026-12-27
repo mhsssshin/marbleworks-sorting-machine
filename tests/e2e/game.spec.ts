@@ -519,6 +519,45 @@ test('three misses in a row on a level offer one free Tinker (no ad); a clear re
   expect(errors).toEqual([]);
 });
 
+test('HUD hint ad: one ghost part per ad, then a minute of cooldown; a note without an ad', async ({ page }) => {
+  const errors = await open(page, 'mock');
+  for (const id of [1, 0]) {
+    if (id) await page.evaluate((n) => __mw.go(n), id);
+    else {
+      await page.evaluate(() => (__mw as unknown as { openDaily(): void }).openDaily());
+      await page.click('#d-play');
+    }
+    await expect(page.locator('#pour')).toBeVisible();
+    await expect(page.locator('#adhint')).toHaveCount(0);
+  }
+  await page.evaluate(() => {
+    __mw.go(12);
+    (document.querySelector('#np-ok') as HTMLElement | null)?.click();
+  });
+  await page.waitForTimeout(80);
+  await noOverlap(page);
+  await page.evaluate(() => ((window as unknown as { adMode: string }).adMode = 'error'));
+  await page.click('#adhint');
+  await expect(page.locator('#toast')).toContainText('free hint');
+  // after the failed ad the button stays, dimmed, and asks for no further ad
+  await expect(page.locator('#adhint')).toHaveClass(/noad/);
+  await page.click('#adhint');
+  expect((await sdkLog(page)).filter((x) => x === 'ad:rewarded')).toHaveLength(1);
+
+  await page.reload();
+  await page.waitForSelector('#build');
+  await page.evaluate(() => __mw.go(12));
+  await page.evaluate(() => (document.querySelector('#np-ok') as HTMLElement | null)?.click());
+  const ghosts = () => page.evaluate(() => (__mw as unknown as { hintParts(): unknown[] }).hintParts().length);
+  expect(await ghosts()).toBe(0);
+  await page.click('#adhint');
+  await expect.poll(ghosts).toBe(1);
+  await expect(page.locator('#adhint')).toBeDisabled();
+  await expect(page.locator('#adhint .badge')).toHaveText(/^\d+s$/);
+  await noOverlap(page);
+  expect(errors).toEqual([]);
+});
+
 test('dev summary: ?dev and the ` key list stars per level, most failed first', async ({ page }) => {
   const errors = await open(page, 'offline', '?e2e&lang=en&dev');
   await page.evaluate(() => {

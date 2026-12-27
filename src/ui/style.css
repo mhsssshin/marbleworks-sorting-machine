@@ -175,6 +175,8 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 
 /* rewarded hint button: five keys still leave room for POUR on a narrow phone */
 .btn.noad { filter: grayscale(.85) brightness(.9); }
+/* a small badge, so the camera under it stays readable */
+#adhint .badge { top: -10px; right: -6px; min-width: 0; height: calc(17px * var(--u)); padding: 0 4px; font-size: calc(10px * var(--u)); }
 .port #actions .row:has(> :nth-child(5)) { gap: 5px; }
 .port #actions .row:has(> :nth-child(5)) .sq { width: calc(40px * var(--u)); min-width: calc(40px * var(--u)); }
 

@@ -25,6 +25,10 @@ export interface SaveData {
   failStreak: Record<string, number>;
   /** results per level by stars [0★, 1★, 2★, 3★], local only, for the dev summary of where players get stuck */
   starLog: Record<string, number[]>;
+  /** hint steps (1-3) used on a level that has not been cleared since: kept so leaving does not restore 3★ */
+  hintStage: Record<string, number>;
+  /** pack and three-star rewards already paid (see game/Meta.ts) */
+  claimed: Record<string, number>;
 }
 
 export function defaultSave(): SaveData {
@@ -42,6 +46,8 @@ export function defaultSave(): SaveData {
     stats: { runs: 0, clears: 0, tinkers: 0, saves: 0, threeStars: 0, happy: 0 },
     failStreak: {},
     starLog: {},
+    hintStage: {},
+    claimed: {},
   };
 }
 
@@ -113,6 +119,8 @@ export function migrate(raw: unknown): SaveData | null {
     },
     failStreak: numMap(raw.failStreak, 0, 1e6),
     starLog: starLogOf(raw.starLog),
+    hintStage: numMap(raw.hintStage, 0, 3),
+    claimed: numMap(raw.claimed, 0, 1),
   };
 }
 

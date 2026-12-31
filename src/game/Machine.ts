@@ -40,6 +40,23 @@ export interface MachineOptions {
   safe?: boolean;
   /** only pour the first n marbles (quick previews for the level solver) */
   limit?: number;
+  /** record marble routes, for the failure picture (no effect on the simulation) */
+  trace?: boolean;
+}
+
+/** One lost marble: what it was, where it ended up and what it touched last. */
+export interface Spill {
+  origin: number;
+  hopper: number;
+  x: number;
+  y: number;
+  color: number;
+  /** box it fell into, -1 for the floor */
+  bin: number;
+  /** last part touched, -1 for none */
+  part: number;
+  stuck: boolean;
+  path?: number[];
 }
 
 /** One pour of one level: pure, deterministic, no DOM. Same inputs, same result. */
@@ -61,7 +78,10 @@ export class Machine {
   events: SimEvent[] = [];
   /** next output side of each splitter: -1 left, 1 right */
   parity: number[];
-  spills: { origin: number; hopper: number; x: number; color: number }[] = [];
+  spills: Spill[] = [];
+  /** route of the first sorted marble of each box */
+  goodPaths: (number[] | undefined)[] = [];
+  private trails = new Map<number, number[]>();
   private rng: Rng;
   private nextId = 0;
   private turn = 0;
@@ -89,6 +109,7 @@ export class Machine {
       field: (m, dt) => this.field(m, dt),
       sense: (m) => this.sense(m),
       contact: (m, c, v) => {
+        if (c.part >= 0) m.part = c.part;
         if (c.kind === 'bumper') this.bumps++;
         if (v > 60) this.events.push({ k: 'hit', x: m.x, y: m.y, v, s: c.kind, part: c.part });
       },
@@ -126,6 +147,7 @@ export class Machine {
     for (const s of this.spills) this.queues[s.hopper].push(s.origin);
     this.repoured = true;
     this.spills = [];
+    this.trails.clear();
     this.spilled = 0;
     this.combo = 0;
     this.over = false;
@@ -138,12 +160,19 @@ export class Machine {
     this.frame++;
     if (--this.cooldown <= 0) this.spawn();
     this.world.step();
+    if (this.opt.trace && this.frame % 4 === 0) for (const m of this.world.marbles) if (m.alive) this.track(m);
     for (const m of this.world.marbles) this.judge(m);
     if (this.opt.demo) return;
     if (!this.opt.safe && this.spilled > this.total * JAM_FRACTION) {
       this.jammed = true;
       this.finish();
     } else if (this.remaining === 0 && !this.world.marbles.some((m) => m.alive)) this.finish();
+  }
+
+  private track(m: Marble): void {
+    let t = this.trails.get(m.id);
+    if (!t) this.trails.set(m.id, (t = []));
+    t.push(Math.round(m.x), Math.round(m.y));
   }
 
   private finish(): void {
@@ -218,6 +247,7 @@ export class Machine {
         const dir = this.parity[i];
         this.parity[i] = -dir;
         m.sensor = i;
+        m.part = i;
         if (dx * dir < 9) m.x = p.x * CELL + dir * 9;
         if (dy > -26) m.y = p.y * CELL - 26;
         m.vx = dir * 120;
@@ -239,6 +269,7 @@ export class Machine {
         }
         if (m.sensor === i) continue;
         m.sensor = i;
+        m.part = i;
         const s = SPLITS[m.color];
         if (!s) continue;
         const side = p.r === 0 ? -1 : 1;
@@ -248,6 +279,7 @@ export class Machine {
         m.x = p.x * CELL + side * 10;
         const b = this.addMarble(p.x * CELL - side * 10, m.y, -side * 130, m.vy, s[1], m.origin, m.hopper);
         b.sensor = i;
+        b.part = i;
         this.events.push({ k: 'prism', part: i, x: p.x * CELL, y: p.y * CELL });
       } else if (p.t === 'reverse') {
         const ax = dx * COS[p.r] + dy * SIN[p.r];
@@ -257,6 +289,7 @@ export class Machine {
           if (!inside) m.sensor = -1;
         } else if (inside) {
           m.sensor = i;
+          m.part = i;
           if (OPPOSITE[m.color] !== m.color) {
             m.color = OPPOSITE[m.color];
             this.events.push({ k: 'convert', part: i, x: m.x, y: m.y, color: m.color });
@@ -275,7 +308,7 @@ export class Machine {
         m.alive = false;
         if (b.c === m.color && (this.binCount[i] < b.n || this.opt.demo)) this.score(m, i);
         // re-poured compound marbles bring a twin whose box may already be full: that is not a spill
-        else if (!(this.repoured && b.c === m.color)) this.spill(m, true);
+        else if (!(this.repoured && b.c === m.color)) this.spill(m, true, i);
         return;
       }
       if (m.y > BOARD_H - MARBLE_R - 4) {
@@ -286,13 +319,18 @@ export class Machine {
     }
     if (m.still > STUCK_FRAMES || m.age > MAX_AGE) {
       m.alive = false;
-      this.spill(m, false);
+      this.spill(m, false, -1, true);
     }
   }
 
   private score(m: Marble, bin: number): void {
     this.binCount[bin]++;
     this.sorted++;
+    if (this.opt.trace) {
+      this.track(m);
+      this.goodPaths[bin] ??= this.trails.get(m.id);
+      this.trails.delete(m.id);
+    }
     this.combo++;
     if (this.combo > this.bestCombo) this.bestCombo = this.combo;
     const award = comboAward(this.combo);
@@ -304,7 +342,7 @@ export class Machine {
     }
   }
 
-  private spill(m: Marble, wrong: boolean): void {
+  private spill(m: Marble, wrong: boolean, bin = -1, stuck = false): void {
     if (this.rescues > 0 && !this.opt.demo) {
       const i = this.level.bins.findIndex((b, k) => b.c === m.color && this.binCount[k] < b.n);
       if (i >= 0) {
@@ -320,7 +358,9 @@ export class Machine {
     if (this.saveArm > 0) this.saveArm = 0;
     if (this.opt.demo) return;
     this.spilled++;
-    this.spills.push({ origin: m.origin, hopper: m.hopper, x: m.x, color: m.color });
+    if (this.opt.trace) this.track(m);
+    this.spills.push({ origin: m.origin, hopper: m.hopper, x: m.x, y: m.y, color: m.color, bin, part: m.part ?? -1, stuck, path: this.trails.get(m.id) });
+    this.trails.delete(m.id);
   }
 
   /** Run to the end without rendering. */

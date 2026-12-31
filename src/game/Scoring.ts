@@ -7,6 +7,8 @@ export interface RunTally {
   spareParts: number;
   elapsed: number;
   targetTime: number;
+  /** hint steps used on this level, 0 to 3 */
+  hintStage?: number;
 }
 
 export type Stars = 0 | 1 | 2 | 3;
@@ -36,9 +38,12 @@ export function starsFor(rate: number, spareParts: number): Stars {
   return 0;
 }
 
+/** The most stars a run can earn after `hintStage` hint steps. Never 0: a clear always opens the next level. */
+export const starCap = (hintStage: number): 1 | 2 | 3 => (hintStage <= 0 ? 3 : hintStage === 1 ? 2 : 1);
+
 export function scoreRun(t: RunTally): RunResult {
   const rate = t.total > 0 ? t.sorted / t.total : 0;
-  const stars = starsFor(rate, t.spareParts);
+  const stars = Math.min(starsFor(rate, t.spareParts), starCap(t.hintStage ?? 0)) as Stars;
   // spare parts and speed only pay out on a machine that actually sorts
   const partBonus = stars > 0 ? Math.max(0, t.spareParts) * 150 : 0;
   const timeBonus = stars > 0 ? Math.round(Math.max(0, (t.targetTime - t.elapsed) * 8)) : 0;

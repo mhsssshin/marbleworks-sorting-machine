@@ -40,6 +40,8 @@ export interface Marble {
   /** last sensor part that already acted on this marble */
   sensor: number;
   roll: number;
+  /** last part this marble touched, for the failure picture */
+  part?: number;
 }
 
 export interface WorldHooks {

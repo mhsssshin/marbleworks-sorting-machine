@@ -54,6 +54,7 @@ function background(c: Ctx, s: Scene): void {
   c.drawImage(cab, 54 * q, 94 * q, (s.w / sc) * q, (s.h / sc) * q, 0, 0, s.w, s.h);
   c.save();
   c.globalCompositeOperation = 'multiply';
+  c.globalAlpha = 0.55;
   c.fillStyle = '#f0a04e';
   c.fillRect(0, 0, s.w, s.h);
   c.restore();
@@ -112,7 +113,7 @@ function trail(c: Ctx, x: number, y: number, r: number, color: number, deg: numb
   c.save();
   c.translate(x, y);
   c.rotate(a);
-  for (const [w, al] of [[0.92, 0.5], [0.55, 0.6]] as const) {
+  for (const [w, al] of [[0.92, 0.75], [0.55, 0.85]] as const) {
     const g = c.createLinearGradient(0, 0, len, 0);
     g.addColorStop(0, w > 0.6 ? MARBLE[color].base : '#fffbe6');
     g.addColorStop(1, 'rgba(255,250,220,0)');
@@ -228,6 +229,28 @@ function funnel(c: Ctx, s: Scene, rng: Rng): void {
     c.restore();
   });
   c.restore();
+}
+
+/** The built machine itself: ramp, splitter and color gate between spout and jars,
+ *  so the cover reads as a contraption puzzle, not a bubble shooter. */
+function device(c: Ctx, name: string, s: Scene): void {
+  const u = Math.min(s.w, s.h) / 800;
+  const parts: [string, number, number, number, number][] =
+    name === 'landscape'
+      ? [['ramp', 1080, 470, 3.4, 0.32], ['splitter', 1470, 640, 3.0, 0], ['gate', 860, 700, 3.0, -0.1]]
+      : name === 'square'
+        ? [['ramp', 210, 470, 2.6, 0.3], ['splitter', 590, 470, 2.4, 0], ['gate', 400, 590, 2.4, 0]]
+        : [['ramp', 210, 820, 2.6, 0.3], ['splitter', 590, 820, 2.4, 0], ['gate', 400, 930, 2.4, 0]];
+  for (const [part, x, y, z, rot] of parts) {
+    soft(c, u, () => {
+      c.save();
+      c.translate(x, y);
+      c.rotate(rot);
+      c.scale(z, z);
+      drawLit(c, part as never, { k: z * scale });
+      c.restore();
+    });
+  }
 }
 
 function jars(c: Ctx, s: Scene, rng: Rng): void {
@@ -365,6 +388,7 @@ export function drawCover(name: string, px: number): HTMLCanvasElement {
     });
   }
   if (name !== 'square') funnel(c, s, rng);
+  device(c, name, s);
   // small marbles flying from the spout to their own box
   const step = (s.jars.x1 - s.jars.x0) / 4;
   const sx = s.funnel.x;

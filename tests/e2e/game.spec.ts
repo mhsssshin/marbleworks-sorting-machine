@@ -30,7 +30,7 @@ const MOCK = `
   } };`;
 
 /** A player who has poured before: a first visit skips the title and starts on level 1. */
-const RETURNING = `try { if (!localStorage.getItem('marbleworks_save_v1')) localStorage.setItem('marbleworks_save_v1', JSON.stringify({ v: 2, rev: 0, stats: { runs: 1 } })); } catch {}`;
+const RETURNING = `try { if (!localStorage.getItem('marbleworks_save_v1')) localStorage.setItem('marbleworks_save_v1', JSON.stringify({ v: 2, rev: 0, stats: { runs: 1 }, stars: { 1: 3 } })); } catch {}`;
 
 async function open(page: Page, sdk: 'offline' | 'mock' = 'offline', query = '?e2e&lang=en'): Promise<string[]> {
   const errors: string[] = [];

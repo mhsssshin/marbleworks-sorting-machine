@@ -129,7 +129,7 @@ export class Game {
       if (document.hidden) this.store.flush();
     });
     // a first visit starts on the bench, so the first drag is possible at once; later visits see the title
-    if (!this.save.stats.runs && !Object.keys(this.save.stars).length) this.enter(LEVELS[0]);
+    if (!Object.keys(this.save.stars).length) this.enter(LEVELS[0]);
     else this.toTitle();
   }
 
@@ -529,7 +529,7 @@ export class Game {
   }
   /** The HUD hint ad: not on level 1 or the daily, and only while there is a step left. */
   adHintOffered(): boolean {
-    return this.level.id > 1 && this.hints < HINT_STAGES && !!this.hintFocus();
+    return this.level.id > 2 && this.hints < HINT_STAGES && !!this.hintFocus();
   }
   adHintWait(): number {
     return secondsLeft(this.hintAdUntil, Date.now());
@@ -1124,7 +1124,7 @@ export class Game {
     ui.combo(m && !m.over && !this.tinkerMode ? m.combo : 0);
     const building = this.mode === 'build';
     const hint = this.hints ? this.hintFocus() : null;
-    const spot = hint ? partKey(hint) : this.dropZone() ? 'ramp' : '';
+    const spot = hint ? partKey(hint) : this.dropZone() ? (Math.floor(this.time) % 2 ? 'funnel' : 'ramp') : '';
     ui.tray(this.inventory(), this.armed, building && !this.drag ? spot : '', this.lay.cell);
     const calm = building && !this.drag?.moved && !this.paused && !this.ui.modal;
     // the sentences step down when the hint talks about the top of the board, so they do not cover it

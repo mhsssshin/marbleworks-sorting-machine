@@ -24,7 +24,7 @@ npm run dev          # development server
 npm run build        # one self-contained dist/index.html, ready to upload
 npm test             # physics determinism, scoring, save migration, layout, proof of all 80 levels
 npx playwright install chromium   # once
-npm run test:e2e     # plays the built file on five desktop and phone viewports
+npm run test:e2e     # plays the built file on six desktop and phone viewports
 npm run verify       # all of the above
 npm run art          # re-render the 3D models to src/assets (needs a GPU; only after editing scripts/art/glsl.mjs)
 npm run covers       # redraw the three store covers
@@ -41,6 +41,15 @@ Controls: drag parts from the tray, tap a selected part (or wheel, `R`, `Q`, two
 99 % with a part to spare, using the real simulation, and writes it to `src/game/data/levels.json` next to the level. A layout
 without such a machine is reported as unsolved, the unit tests replay every solution, and the same solutions feed the
 in-game hints. After changing physics or parts, delete `scripts/.solved/` and run it again.
+
+Levels 1–8 each have a second proven machine that uses the funnel (`tests/unit/feedback.test.ts`).
+
+### Hints, misses and reasons to return
+
+- **Hints come in three steps** (`src/game/Hints.ts`): an area of the board, then a rough outline, then the answer. One step caps the level at 2★, more at 1★. A free step follows each miss; the ad button gives one step per ad.
+- **A miss is explained** (`src/game/Diagnosis.ts`): the result shows where marbles went, and `FIX MACHINE` returns to the same machine with the marks still on the board.
+- **A first visit starts on level 1**, without the title.
+- **Packs and collecting** (`src/game/Meta.ts`): the five chapters are packs with a clear reward and a star goal, and every five three-star levels pays coins.
 
 ### Where the build differs from the PRD
 

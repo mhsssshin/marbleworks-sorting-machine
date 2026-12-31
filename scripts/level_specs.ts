@@ -49,13 +49,14 @@ function L(name: string, hop: string, box: string, tray: string, ...walls: WallD
 export const CHAPTERS: Spec[][] = [
   // 1. The Bench: ramps and funnels, one colour per hopper
   [
-    L('First Drop', '8:12:R', 'R13-7', 'r2'),
-    L('Two Taps', '9:10:R 17:10:B', 'R2-6 B18-6', 'r3'),
-    L('Same Side', '5:15:R 12:15:B', 'R10-6 B18-6', 'r3'),
-    L('Little Shelf', '13:30:R', 'R3-6', 'r3', [9, 14, 15, 14]),
-    L('Crossed Wires', '7:20:R 19:20:B', 'B2-6 R18-6', 'r5'),
+    // every level of this chapter has a funnel in the tray as a second way to solve it (tests/unit/feedback.test.ts)
+    L('First Drop', '9:24:R', 'R12-9', 'r2 f1'),
+    L('Two Taps', '9:10:R 17:10:B', 'R2-6 B18-6', 'r3 f1'),
+    L('Same Side', '5:15:R 12:15:B', 'R10-6 B18-6', 'r3 f1'),
+    L('Little Shelf', '13:30:R', 'R3-6', 'r3 f1', [9, 14, 15, 14]),
+    L('Crossed Wires', '7:20:R 19:20:B', 'B2-6 R18-6', 'r5 f1'),
     L('Squeeze', '6:20:R 20:20:B', 'R9-4 B13-4', 'r3 f1'),
-    L('Long Way Down', '3:20:R 23:20:B', 'R16-5 B5-5', 'r5', [13, 6, 13, 12]),
+    L('Long Way Down', '3:20:R 23:20:B', 'R16-5 B5-5', 'r5 f1', [13, 6, 13, 12]),
     L('Pocket Change', '4:20:R 22:20:B', 'B4-3 R19-3', 'r5 f2', [10, 16, 16, 16]),
   ],
   // 2. Split Decision: splitters, bumpers, chutes
@@ -90,7 +91,7 @@ export const CHAPTERS: Spec[][] = [
     L('Swap Doors', '6:50:RB~ 20:50:RB~', 'R2-6 B18-6', 'gR1 gB1 r4'),
     L('Tight Boxes', '3:100:RBYG~', 'R2-3 B9-3 Y15-3 G21-4', 'gR1 gB1 gY1 r2 f1'),
     L('Middle Man', '11:120:RBYG~', 'R1-5 B7-5 Y14-5 G20-5', 'gR1 gB1 gY1 gG1 r3 m1'),
-    L('Colour Code', '4:60:RBY~ 22:60:GBY~', 'R1-5 Y7-5 B14-5 G20-5', 'gR1 gY1 gB1 gG1 r3'),
+    L('Color Match','4:60:RBY~ 22:60:GBY~', 'R1-5 Y7-5 B14-5 G20-5', 'gR1 gY1 gB1 gG1 r3'),
   ],
   // 4. Overclock: belts, fans, trampolines, two-stage sorting
   [
@@ -124,7 +125,7 @@ export const CHAPTERS: Spec[][] = [
     L('Five Alive', '2:100:RBYGP~', 'R1-4 B6-4 Y11-4 G16-4 P21-4', 'gR1 gB1 gY1 gG1 r3'),
     L('Reverse Engineer', '6:80:RB~', 'G2-6=40 B16-6=40', 'gR1 v1 r3'),
     L('Purple Rain', '5:80:PY~', 'R1-5=40 B9-5=40 Y19-5=40', 'gY1 p1 r4'),
-    L('Colour Swap', '6:60:R 20:60:G', 'G2-6=60 R18-6=60', 'v2 r3', [13, 8, 13, 20]),
+    L('Color Swap','6:60:R 20:60:G', 'G2-6=60 R18-6=60', 'v2 r3', [13, 8, 13, 20]),
     L('Spectrum Shelf', '23:120:RBYGP~', 'P1-4 G6-4 Y11-4 B16-4 R21-4', 'gR1 gB1 gY1 gG1 r3', [9, 8, 13, 8]),
     L('Prism Break', '17:60:PB', 'R1-5=30 B18-6=60', 's1 p1 r4'),
     L('Inside Out', '4:60:RG~ 22:60:B', 'G2-5=30 R8-5=30 Y17-6=60', 'gR1 v2 r4'),

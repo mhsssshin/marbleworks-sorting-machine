@@ -51,6 +51,8 @@ async function record(fmt) {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => { throw e; });
   await page.addInitScript(virtualClock);
+  // a returning player: a first visit skips the title (no #build) and starts on level 1
+  await page.addInitScript(`try { if (!localStorage.getItem('marbleworks_save_v1')) localStorage.setItem('marbleworks_save_v1', JSON.stringify({ v: 2, rev: 0, stats: { runs: 1 }, stars: { 1: 3 } })); } catch {}`);
   await page.route(/^https?:/, (r) => r.abort());
   await page.goto(pathToFileURL(resolve('dist/index.html')).href + '?e2e&lang=en');
   await page.waitForSelector('#build');

@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLocale, t } from '../../src/core/i18n';
-import { HINT_AD_COOLDOWN, nextReveal, secondsLeft } from '../../src/game/Rewards';
-import type { Part } from '../../src/game/types';
+import { HINT_AD_COOLDOWN, secondsLeft } from '../../src/game/Rewards';
 import { CrazyGamesSdk } from '../../src/sdk/CrazyGames';
 
 const locale = (l: string): void => {
@@ -15,17 +14,6 @@ afterEach(() => {
 const setLocale_en = (): void => locale('en');
 
 describe('hint ad', () => {
-  const sol: Part[] = [4, 8, 12].map((y) => ({ t: 'ramp', c: -1, x: 10, y, r: 2 }));
-  it('reveals the next part that is not on the board yet', () => {
-    expect(nextReveal(sol, [], 0)).toBe(1);
-    expect(nextReveal(sol, [], 1)).toBe(2);
-    expect(nextReveal(sol, [sol[1]], 1)).toBe(3);
-    expect(nextReveal(sol, [{ ...sol[0], r: 3 }], 0)).toBe(1); // turned wrong: still missing
-  });
-  it('has nothing to offer once every part is shown or placed', () => {
-    expect(nextReveal(sol, [], 3)).toBe(0);
-    expect(nextReveal(sol, sol, 0)).toBe(0);
-  });
   it('cools down for one minute', () => {
     expect(secondsLeft(1000 + HINT_AD_COOLDOWN, 1000)).toBe(60);
     expect(secondsLeft(1000 + HINT_AD_COOLDOWN, 60_500)).toBe(1);

@@ -1,4 +1,7 @@
+import type { Diagnosis } from '../game/Diagnosis';
+import type { Zone } from '../game/Hints';
 import { HOPPER_Y, Machine } from '../game/Machine';
+import { drawDiagnosis } from './diagnosisArt';
 import { BIN_TOP, CELL, PARTS, visualRot } from '../game/Parts';
 import { LevelDef, Part } from '../game/types';
 import { BOARD_H, BOARD_W, MARBLE_R } from '../physics/World';
@@ -34,6 +37,9 @@ export interface Scene {
   selected: number;
   ghost: { part: Part; ok: boolean; lift: number } | null;
   hints: Part[];
+  /** a lit area of the board: the first hint step, or where to drop the first part */
+  zone: Zone | null;
+  diag: Diagnosis | null;
   grid: boolean;
   tinker: boolean;
   binPunch: number[];
@@ -152,6 +158,7 @@ export class Renderer {
     c.drawImage(this.board!, Math.round(ox - PAD * k), Math.round(oy - PAD * k));
     c.setTransform(k, 0, 0, k, ox, oy);
 
+    if (s.zone) this.drawZone(c, s.zone, s.time);
     if (s.grid) this.drawGrid(c);
     for (const h of s.hints) this.drawGhost(c, h, 'hint', s.time);
 
@@ -199,6 +206,7 @@ export class Renderer {
     this.drawBins(c, s, k);
     this.fx.drawHeap(c, this.marbles, 1 / k);
     this.drawHoppers(c, s, k);
+    if (s.diag) drawDiagnosis(c, s.level, s.parts, s.diag);
     if (s.ghost) this.drawGhost(c, s.ghost.part, s.ghost.ok ? 'ok' : 'bad', s.time);
     this.fx.draw(c);
     this.fx.drawStamps(c);
@@ -252,6 +260,19 @@ export class Renderer {
       c.restore();
       c.drawImage(img.gloss, x - d, y - d, d * 2, d * 2);
     }
+  }
+
+  private drawZone(c: Ctx, z: Zone, time: number): void {
+    const pulse = 0.5 + 0.5 * Math.sin(time * 4);
+    rr(c, z.x + 4, z.y + 4, z.w - 8, z.h - 8, 18);
+    c.fillStyle = `rgba(20,184,166,${0.12 + pulse * 0.1})`;
+    c.fill();
+    c.setLineDash([12, 9]);
+    c.lineDashOffset = -time * 20;
+    c.lineWidth = 3.5;
+    c.strokeStyle = TEAL;
+    c.stroke();
+    c.setLineDash([]);
   }
 
   private drawGrid(c: Ctx): void {
@@ -447,11 +468,11 @@ export class Renderer {
     c.drawImage(withShadow(raw, s, 0.45), 0, 0);
   }
 
-  /** Small picture of a saved machine. */
-  thumb(el: HTMLCanvasElement, level: LevelDef, parts: Part[]): void {
-    const W = 156;
+  /** Small picture of a saved machine; with `diag`, the larger failure map. */
+  thumb(el: HTMLCanvasElement, level: LevelDef, parts: Part[], diag?: Diagnosis): void {
+    const W = diag ? 312 : 156;
     el.width = W;
-    el.height = 180;
+    el.height = diag ? 360 : 180;
     const c = el.getContext('2d')!;
     c.scale(W / BOARD_W, W / BOARD_W);
     c.imageSmoothingQuality = 'high';
@@ -493,5 +514,6 @@ export class Renderer {
       drawPart(c, p.t, p.c, W / BOARD_W, (visualRot(p) * Math.PI) / 12);
       c.restore();
     }
+    if (diag) drawDiagnosis(c, level, parts, diag, 1.7);
   }
 }

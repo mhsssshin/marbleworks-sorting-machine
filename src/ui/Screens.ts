@@ -2,9 +2,12 @@ import { fmt, partInfo, partName, t, tk } from '../core/i18n';
 import { cleanNick, loadNick, NICK_MAX, placeOf, storeNick } from '../core/leaderboard';
 import { decodeBlueprint } from '../game/Blueprint';
 import type { Game } from '../game/Game';
+import type { Diagnosis } from '../game/Diagnosis';
 import { LEVELS } from '../game/Levels';
+import { claimRewards, liveStreak, nextThreeGoal, PACK_CLEAR_COINS, PACK_STARS_COINS, packs, Reward } from '../game/Meta';
 import { PART_TYPES, PARTS } from '../game/Parts';
 import { RunResult } from '../game/Scoring';
+import type { LevelDef, Part } from '../game/types';
 import { gallerySlots, lvl, nextCost, rankOf, RANKS, totalStars, UPGRADE_IDS, UPGRADES } from '../game/Upgrades';
 import { sdk } from '../sdk/CrazyGames';
 import { ICON } from './icons';
@@ -24,7 +27,18 @@ export class Screens {
     $('[data-close]', s).onclick = () => this.g.closeMenu();
   }
 
-  result(r: RunResult, o: { jam: boolean; earned: number; best: boolean; slate: boolean; canSave: boolean; last: boolean; assist?: boolean; daily?: boolean }): void {
+  result(
+    r: RunResult,
+    o: {
+      jam: boolean; earned: number; best: boolean; slate: boolean; canSave: boolean; last: boolean; assist?: boolean; daily?: boolean;
+      /** most stars this run could earn (3 = no hint used) */
+      cap: number;
+      hintTip: boolean;
+      rewards: Reward[];
+      nextThree: ReturnType<typeof nextThreeGoal>;
+      why: { level: LevelDef; parts: Part[]; diag: Diagnosis; text: string; sorted: number; total: number } | null;
+    },
+  ): void {
     const g = this.g;
     const win = r.stars > 0;
     const title = !win ? (o.jam ? t('fail') : t('almost')) : r.perfect ? t('perfect') : r.stars >= 2 ? t('great') : t('good');
@@ -34,14 +48,30 @@ export class Screens {
       [t('parts'), '+' + fmt(r.partBonus)],
       [t('time'), '+' + fmt(r.timeBonus)],
     ];
+    const tally = `<div class="tally">${rows.map(([a, b]) => `<span>${a}</span><b>${b}</b>`).join('')}
+        <span class="big">${t('score')}${o.best ? ` <small style="color:#0f8f80">${t('newbest')}</small>` : ''}</span><b class="big" id="score">${fmt(r.score)}</b></div>`;
+    const why = o.why
+      ? `<div class="why" id="why"><canvas class="map" role="img" aria-label="${t('mapLabel')}"></canvas><div>
+          <p class="bad">✕ <span id="why-text"></span></p><p class="good">✓ ${t('okLine', { n: o.why.sorted, m: o.why.total })}</p><p class="legend">${t('legend')}</p></div></div>`
+      : '';
+    const notes = [
+      o.cap < 3 && win ? t('hintCap', { s: '★'.repeat(o.cap) }) : '',
+      ...o.rewards.map((x) => t(x.kind === 'packClear' ? 'rewardPackClear' : x.kind === 'packStars' ? 'rewardPackStars' : 'rewardThree', { n: x.n, c: x.coins })),
+      win && o.nextThree ? t('threeGoal', { a: o.nextThree.have, b: o.nextThree.goal, n: o.nextThree.need, c: o.nextThree.coins }) : '',
+    ].filter(Boolean);
     const s = this.sheet(`
       <h2>${title}</h2>${starRow(r.stars)}
-      <div class="tally">${rows.map(([a, b]) => `<span>${a}</span><b>${b}</b>`).join('')}
-        <span class="big">${t('score')}${o.best ? ` <small style="color:#0f8f80">${t('newbest')}</small>` : ''}</span><b class="big" id="score">${fmt(r.score)}</b></div>
-      <p>${coins(g.save.coins)} &nbsp;<b style="color:#0f8f80">+${fmt(o.earned)}</b>${win ? '' : ` &nbsp;·&nbsp; ${t('failTip')}`}</p>
-      <div class="row2"></div>`);
+      ${win ? tally : why}
+      ${notes.length ? `<div class="notes" id="notes">${notes.map((n) => `<p>${n}</p>`).join('')}</div>` : ''}
+      <p>${coins(g.save.coins)} &nbsp;<b style="color:#0f8f80">+${fmt(o.earned)}</b>${!win && o.hintTip ? ` &nbsp;·&nbsp; ${t('failTip')}` : ''}</p>
+      <div class="row2"></div>`, !win && !!o.why);
     s.dataset.stars = String(r.stars);
     s.id = 'result';
+    s.classList.toggle('miss', !win);
+    if (o.why) {
+      $('#why-text', s).textContent = o.why.text;
+      g.renderer.thumb($<HTMLCanvasElement>('canvas.map', s), o.why.level, o.why.parts, o.why.diag);
+    }
     const row = $('.row2', s);
     const btn = (id: string, cls: string, html: string, fn: () => void): HTMLButtonElement => {
       const b = el(`<button class="btn ${cls}" id="${id}">${html}</button>`) as HTMLButtonElement;
@@ -49,7 +79,8 @@ export class Screens {
       row.append(b);
       return b;
     };
-    btn('retry', win ? '' : 'hot', t('retry'), () => g.retry());
+    // after a miss: one tap back to the same machine, with the marks on it
+    btn('retry', win ? '' : 'hot', win ? t('retry') : `${ICON.wrench}${t('fix')}`, () => g.retry());
     if (win) {
       if (g.level.id > 0) btn('next', 'green', o.last ? t('menu') : t('next'), () => (o.last ? g.toTitle() : g.next()));
       else btn('menu', 'green', t('menu'), () => g.toTitle());
@@ -136,13 +167,25 @@ export class Screens {
 
   levels(): void {
     const g = this.g;
+    // also pays rewards for progress made before they existed
+    const paid = claimRewards(g.save);
+    if (paid.length) {
+      g.settingsChanged();
+      g.ui.toast(`+${fmt(paid.reduce((a, r) => a + r.coins, 0))} ${t('coins')}`);
+    }
     const stars = totalStars(g.save);
+    const three = nextThreeGoal(g.save);
+    const all = packs(g.save);
+    const today = g.unlocked(9) ? `<button class="btn teal" id="lv-daily">${ICON.sun}${t(g.save.daily.claimed === g.today() ? 'dailyDone' : 'dailyNew')}</button>` : '';
     const s = this.sheet(
-      `${this.head(t('levels'))}<p><small>${t('starRule')}</small></p><div class="scroll">${[1, 2, 3, 4, 5]
-        .map((ch) => {
-          const ls = LEVELS.filter((l) => l.ch === ch);
-          const got = ls.reduce((a, l) => a + (g.save.stars[l.id] ?? 0), 0);
-          return `<div class="chap"><span>${ch}. ${tk('ch' + ch)}</span><span>★ ${got}/${ls.length * 3}</span></div><div class="levels">${ls
+      `${this.head(t('levels'))}<p><small>${t('starRule')} · ${t('hintRule')}</small></p>
+        <div class="goalbar">${today}<span id="three">${three ? t('threeGoal', { a: three.have, b: three.goal, n: three.need, c: three.coins }) : t('threeAll')}</span></div><div class="scroll">${all
+        .map((p) => {
+          const ls = LEVELS.filter((l) => l.ch === p.ch);
+          const clear = p.cleared === p.levels ? `✓ ${t('packCleared')}` : t('packClear', { a: p.cleared, b: p.levels, c: PACK_CLEAR_COINS });
+          const goal = p.stars >= p.goal ? `✓ ${t('packStarred')}` : t('packGoal', { a: p.stars, b: p.goal, c: PACK_STARS_COINS });
+          return `<div class="chap"><span>${t('pack', { n: p.ch })} · ${tk('ch' + p.ch)}</span><span>★ ${p.stars}/${p.max}</span></div>
+            <div class="packbar" data-pack="${p.ch}"><i style="width:${(p.stars / p.max) * 100}%"></i><u style="left:${(p.goal / p.max) * 100}%"></u></div><p class="packgoal"><small>${clear} &nbsp;·&nbsp; ${goal}</small></p><div class="levels">${ls
             .map((l) => {
               const n = g.save.stars[l.id] ?? 0;
               const open = g.unlocked(l.id);
@@ -158,8 +201,11 @@ export class Screens {
       }</p>`,
       true,
     );
+    s.id = 'levelSheet';
     this.closable(s);
     s.querySelectorAll<HTMLElement>('[data-lv]').forEach((b) => (b.onclick = () => g.startLevel(Number(b.dataset.lv))));
+    const daily = s.querySelector<HTMLElement>('#lv-daily');
+    if (daily) daily.onclick = () => this.daily();
     $('.lv.hot', s)?.scrollIntoView({ block: 'center' });
   }
 
@@ -172,7 +218,7 @@ export class Screens {
     const l = g.dailyLevel();
     g.renderer.thumb(c, l, []);
     c.style.cssText = 'width:130px;height:150px;border:3px solid #a8752c;border-radius:12px;align-self:center;box-shadow:0 4px 9px rgba(60,25,0,.4)';
-    const s = this.sheet(`${this.head(t('daily'))}<p>${today} UTC · ${t('streak', { n: d.streak })}</p><p>${t('dailyInfo')}</p>
+    const s = this.sheet(`${this.head(t('daily'))}<p>${today} UTC · ${t('streak', { n: liveStreak(d, today, g.yesterday()) })}</p><p>${t('dailyInfo')}</p>
       <p>${mine ? `${t('dailyBest', { p: Math.floor(d.rate * 100) })} · ${t('score')} ${fmt(d.score)}` : t('reward', { n: 150 })}</p>
       <button class="btn green" id="d-play">${ICON.play}${t('play')}</button><div class="rank" id="rankBox"></div>`);
     $('.head', s).after(c);

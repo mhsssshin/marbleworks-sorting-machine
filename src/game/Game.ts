@@ -3,6 +3,9 @@ import { t, tk } from '../core/i18n';
 import { SaveData, SaveStore } from '../core/Save';
 import { browserHost, Leaderboard } from '../core/leaderboard';
 import { recordRun, starSummary } from './Assist';
+import { Diagnosis, diagnose, Loss } from './Diagnosis';
+import { focusPart, HINT_STAGES, silhouette, Zone, zoneOf } from './Hints';
+import { claimRewards, nextThreeGoal } from './Meta';
 import { BOARD_H, FIXED_DT, MAX_FRAME_DT } from '../physics/World';
 import { Renderer } from '../render/Renderer';
 import { MARBLE } from '../render/textures';
@@ -15,8 +18,8 @@ import { DEMO } from './demo';
 import { DAILY_ID, dailyLevel, LEVELS, utcDate } from './Levels';
 import { Machine, MachineOptions } from './Machine';
 import { canPlace, CELL, footprint, PART_TYPES, PARTS, rotateStep } from './Parts';
-import { HINT_AD_COOLDOWN, nextReveal, secondsLeft } from './Rewards';
-import { RunResult, scoreRun } from './Scoring';
+import { HINT_AD_COOLDOWN, secondsLeft } from './Rewards';
+import { RunResult, scoreRun, starCap } from './Scoring';
 import { budgetOf, LevelDef, Part, parseKey, partKey, PartType, totalOf, unpack } from './types';
 import { buy, gallerySlots, lockerParts, lvl, pourSlow, SLOW_COOLDOWN, slowSeconds, tinkerCharges, UpgradeId } from './Upgrades';
 
@@ -40,6 +43,8 @@ export const PARTS_PRICE = 150;
 const STAR_COINS = 40;
 const DAILY_COINS = 150;
 const DEFAULT_ROT: Partial<Record<PartType, number>> = { ramp: 2, gate: 2, reverse: 0 };
+/** on level 1 a funnel arrives already leaning, so dropping it under the marbles works too */
+const LEVEL1_FUNNEL_ROT = 18;
 
 export class Game {
   mode: Mode = 'title';
@@ -58,8 +63,16 @@ export class Game {
   private selected = -1;
   private drag: Drag | null = null;
   private armed = '';
+  /** hint step on this level, 0 to HINT_STAGES */
   private hints = 0;
   private fails = 0;
+  /** misses counted when the last free hint was taken: one free step per miss */
+  private hintFails = 0;
+  /** why the last pour failed; stays on the board until the next one */
+  private diag: Diagnosis | null = null;
+  private diagText = '';
+  /** the sentence is hidden once the player starts fixing; the marks stay */
+  private diagNote = false;
   /** end of the hint ad cooldown (ms timestamp); it carries over between levels */
   private hintAdUntil = 0;
   private bonusRamps = 0;
@@ -113,7 +126,9 @@ export class Game {
       this.last = 0;
       if (document.hidden) this.store.flush();
     });
-    this.toTitle();
+    // a first visit starts on the bench, so the first drag is possible at once; later visits see the title
+    if (!this.save.stats.runs && !Object.keys(this.save.stars).length) this.enter(LEVELS[0]);
+    else this.toTitle();
   }
 
   get save(): SaveData {
@@ -148,6 +163,9 @@ export class Game {
   today(): string {
     return utcDate();
   }
+  yesterday(): string {
+    return utcDate(new Date(Date.now() - 864e5));
+  }
   private dailyCache: { date: string; level: LevelDef } | null = null;
   dailyLevel(): LevelDef {
     const date = this.today();
@@ -178,6 +196,10 @@ export class Game {
     this.armed = '';
     this.hints = 0;
     this.fails = 0;
+    this.hintFails = 0;
+    this.diag = null;
+    this.diagText = '';
+    this.diagNote = false;
     this.bonusRamps = 0;
     this.adTinkerUsed = false;
     this.freeTinker = false;
@@ -191,7 +213,8 @@ export class Game {
 
   private enter(l: LevelDef): void {
     this.reset(l);
-    if (l.id === 2) this.hints = 1;
+    // hints used here before still count until the level is cleared
+    if (l.id !== DAILY_ID) this.hints = this.save.hintStage[l.id] ?? 0;
     this.ui.title(false, false, false);
     this.ui.hud.classList.remove('hidden');
     this.build();
@@ -238,7 +261,9 @@ export class Game {
     const opt: MachineOptions = daily
       ? {}
       : { slow: pourSlow(this.save), rescues: lvl(this.save, 'magnet'), safe: this.level.id === 1 };
-    this.machine = new Machine(this.level, this.parts, opt);
+    this.machine = new Machine(this.level, this.parts, { ...opt, trace: true });
+    this.diag = null;
+    this.diagNote = false;
     this.mode = 'run';
     this.tinkers = daily ? 2 : tinkerCharges(this.save);
     if (this.freeTinker && !daily) {
@@ -270,6 +295,7 @@ export class Game {
     const r = scoreRun({
       sorted: m.sorted, total: m.total, comboBonus: m.comboBonus, bumps: m.bumps,
       spareParts: budgetOf(this.level) - this.parts.length, elapsed: m.elapsed, targetTime: this.level.time,
+      hintStage: this.hints,
     });
     const s = this.save;
     const id = this.level.id;
@@ -292,8 +318,7 @@ export class Game {
         d.rate = r.rate;
       }
       if (r.stars > 0 && d.claimed !== today) {
-        const yesterday = utcDate(new Date(Date.now() - 864e5));
-        d.streak = d.claimed === yesterday ? d.streak + 1 : 1;
+        d.streak = d.claimed === this.yesterday() ? d.streak + 1 : 1;
         d.claimed = today;
         earned += DAILY_COINS;
         if (r.stars === 3) sdk.happytime();
@@ -308,13 +333,23 @@ export class Game {
       if (best) s.best[id] = r.score;
       // the free Tinker is not offered on level 1 (it cannot be failed) or while one is already waiting
       assist = recordRun(s, id, r.stars) && id > 1 && !this.freeTinker;
+      // cleared: a later visit starts without hints. Missed: they are remembered
+      if (r.stars > 0) delete s.hintStage[id];
+      else if (this.hints) s.hintStage[id] = this.hints;
     }
+    if (r.stars === 0) {
+      this.diag = diagnose(m);
+      this.diagText = this.lossText(this.diag);
+      this.diagNote = true;
+    }
+    const rewards = claimRewards(s);
     this.runPost = id === DAILY_ID && r.score > 0 ? 'ask' : 'skipped';
     s.coins += earned;
     for (const p of new Set(this.parts.map((q) => q.t))) s.codex[p] = (s.codex[p] ?? 0) + m.sorted;
     if (r.stars > 0) {
       s.stats.clears++;
       this.fails = 0;
+      this.hintFails = 0;
       this.clearsSinceAd++;
     } else this.fails++;
     if (r.stars === 3 && ++s.stats.threeStars % 10 === 0) sdk.happytime();
@@ -330,9 +365,26 @@ export class Game {
       jam: m.jammed, earned, best,
       slate: r.stars === 0 && !this.slateUsed && m.sorted / m.total >= 0.6,
       canSave: id !== DAILY_ID, last: id === LEVELS.length, assist, daily: id === DAILY_ID,
+      cap: starCap(this.hints), hintTip: this.hintAvailable(), rewards, nextThree: id === DAILY_ID ? null : nextThreeGoal(s),
+      why: r.stars === 0 && this.diag ? { level: this.level, parts: this.parts, diag: this.diag, text: this.diagText, sorted: m.sorted, total: m.total } : null,
     });
   }
   lastResult: RunResult | null = null;
+
+  /** One sentence about the biggest group of lost marbles. */
+  private lossText(d: Diagnosis): string {
+    const top: Loss | undefined = d.losses[0];
+    if (!top) return '';
+    const part = top.part >= 0 ? this.parts[top.part] : undefined;
+    const v = { n: top.count, c: tk('c' + top.color), part: part ? this.partLabel(part) : '', box: top.bin >= 0 ? tk('c' + this.level.bins[top.bin].c) : '' };
+    const key =
+      top.kind === 'wrong' ? 'lossWrong' : top.kind === 'full' ? 'lossFull' : top.kind === 'stuck' ? (part ? 'lossStuck' : 'lossStuckFree') : part ? 'lossFloor' : 'lossFree';
+    const rest = d.missed - top.count;
+    return t(key, v) + (rest > 0 ? ` (${t('lossMore', { n: rest })})` : '');
+  }
+  private partLabel(p: { t: PartType; c: number }): string {
+    return p.t === 'gate' ? t('gateOf', { c: tk('c' + p.c) }) : tk(p.t);
+  }
 
   async next(): Promise<void> {
     const id = this.level.id;
@@ -386,9 +438,6 @@ export class Game {
 
   // ------------------------------------------------------------------ inventory and building
 
-  tutorialLock(): boolean {
-    return this.level.id === 1;
-  }
   inventory(): { key: string; left: number }[] {
     const inv: Record<string, number> = { ...this.level.parts };
     if (this.level.id > 1) for (const k of lockerParts(this.save)) inv[k] = (inv[k] ?? 0) + 1;
@@ -402,6 +451,7 @@ export class Game {
   }
 
   private remember(): void {
+    this.diagNote = false;
     this.undo.push(this.parts.map((p) => ({ ...p })));
     if (this.undo.length > 60) this.undo.shift();
   }
@@ -419,32 +469,62 @@ export class Game {
     this.selected = -1;
   }
   removeSelected(): void {
-    if (this.mode !== 'build' || this.selected < 0 || this.tutorialLock()) return;
+    if (this.mode !== 'build' || this.selected < 0) return;
     this.remember();
     this.parts.splice(this.selected, 1);
     this.selected = -1;
     this.audio.pick();
   }
 
-  /** Solution parts still missing from the board, in the order they are revealed. */
-  hintParts(): Part[] {
-    if (this.level.id === DAILY_ID && !this.hints) return [];
-    const sol = this.revealOrder();
-    const shown = sol.slice(0, this.level.id === 1 ? 1 : this.hints);
-    return shown.filter((h) => !this.parts.some((p) => same(p, h)));
+  /** The part the current hint step is about. */
+  private hintFocus(): Part | null {
+    return focusPart(this.revealOrder(), this.parts);
   }
+  /** Ghosts on the board: none at step 1 (see hintZone), a rough outline at step 2, the answer at step 3. */
+  hintParts(): Part[] {
+    if (this.hints >= HINT_STAGES) return this.revealOrder().filter((h) => !this.parts.some((p) => same(p, h)));
+    const f = this.hints === 2 ? this.hintFocus() : null;
+    return f ? [silhouette(f)] : [];
+  }
+  private hintZone(): Zone | null {
+    const f = this.hints === 1 ? this.hintFocus() : null;
+    return f ? zoneOf(f) : null;
+  }
+  private hintNote(): string {
+    if (!this.hints) return '';
+    const f = this.hintFocus();
+    if (!f) return '';
+    const z = zoneOf(f);
+    const text = this.hints === 1 ? t('hint1', { part: this.partLabel(f), zone: tk(`z${z.row}${z.col}`) }) : t(this.hints === 2 ? 'hint2' : 'hint3');
+    return `${text} · ${t('hintCap', { s: '★'.repeat(starCap(this.hints)) })}`;
+  }
+  /** a free step after a miss, one per miss; not on level 1 or the daily */
   hintAvailable(): boolean {
-    return this.level.id > 1 && this.fails > 0 && this.hints < this.level.sol.length;
+    return this.level.id > 1 && this.fails > this.hintFails && this.hints < HINT_STAGES;
+  }
+  /** stars still possible after one more step */
+  nextHintCap(): number {
+    return starCap(this.hints + 1);
+  }
+  hintStage(): number {
+    return this.hints;
   }
   showHint(): void {
-    this.hints = Math.min(this.level.sol.length, this.hints + 1);
+    if (!this.hintAvailable()) return;
+    this.hintFails = this.fails;
+    this.takeHint();
+  }
+  private takeHint(): void {
+    this.hints = Math.min(HINT_STAGES, this.hints + 1);
+    this.save.hintStage[this.level.id] = this.hints;
+    this.store.flush();
   }
   private revealOrder(): Part[] {
     return this.level.sol.map(unpack).sort((a, b) => a.y - b.y);
   }
-  /** The HUD hint ad: not on level 1 or the daily, and only while there is a part left to reveal. */
+  /** The HUD hint ad: not on level 1 or the daily, and only while there is a step left. */
   adHintOffered(): boolean {
-    return this.level.id > 1 && nextReveal(this.revealOrder(), this.parts, this.hints) > 0;
+    return this.level.id > 1 && this.hints < HINT_STAGES && !!this.hintFocus();
   }
   adHintWait(): number {
     return secondsLeft(this.hintAdUntil, Date.now());
@@ -459,7 +539,7 @@ export class Game {
     }
     this.hintAdUntil = Date.now() + HINT_AD_COOLDOWN;
     if (this.level !== level) return;
-    this.hints = nextReveal(this.revealOrder(), this.parts, this.hints) || this.hints;
+    this.takeHint();
   }
   /** the free Tinker after three misses in a row: added to the next pour, no ad */
   takeAssist(): void {
@@ -571,13 +651,13 @@ export class Game {
 
   private newPart(key: string): Part {
     const k = parseKey(key);
-    const r = this.level.id === 1 ? this.level.sol[0][4] : (DEFAULT_ROT[k.t] ?? 0);
+    const r = this.level.id === 1 && k.t === 'funnel' ? LEVEL1_FUNNEL_ROT : (DEFAULT_ROT[k.t] ?? 0);
     return { ...k, x: 13, y: 12, r };
   }
 
   grabFromTray(key: string, e: PointerEvent): void {
     if (this.mode !== 'build' || this.ui.modal) return;
-    if (this.leftOf(key) <= 0 || (this.tutorialLock() && this.parts.length)) return this.audio.deny();
+    if (this.leftOf(key) <= 0) return this.audio.deny();
     this.selected = -1;
     this.armed = '';
     this.audio.pick();
@@ -640,7 +720,6 @@ export class Game {
     }
     const again = this.selected === hit;
     this.selected = hit;
-    if (this.tutorialLock()) return;
     this.drag = {
       key: partKey(this.parts[hit]), from: hit, part: { ...this.parts[hit] }, pointer: e.pointerId, startX: e.clientX, startY: e.clientY,
       moved: false, ok: true, touch: e.pointerType !== 'mouse', again,
@@ -682,13 +761,10 @@ export class Game {
     // on touch the part floats above the finger so it stays visible
     const [wx, wy] = this.toWorld(e.clientX, e.clientY - (d.touch ? 46 : 0));
     const others = this.parts.filter((_, i) => i !== d.from);
-    const hint = this.hintParts().find((h) => partKey(h) === d.key && Math.hypot(h.x * CELL - wx, h.y * CELL - wy) < (this.level.id === 1 ? 9999 : 40));
+    // only the last hint step is exact enough to snap to
+    const hint = this.hints >= HINT_STAGES ? this.hintParts().find((h) => partKey(h) === d.key && Math.hypot(h.x * CELL - wx, h.y * CELL - wy) < 40) : undefined;
     if (hint) {
       Object.assign(d.part, hint);
-      if (this.level.id === 1 && wy > BOARD_H) {
-        d.part.x = Math.round(wx / CELL);
-        d.part.y = Math.round(wy / CELL);
-      }
       d.ok = canPlace(this.level, others, d.part);
       if (d.ok) return;
     }
@@ -745,17 +821,14 @@ export class Game {
       else this.audio.deny();
       return;
     }
-    if (!d.ok && this.level.id === 1) {
-      const [wx, wy] = this.toWorld(e.clientX, e.clientY);
-      if (wx > 0 && wx < 624 && wy < BOARD_H) Object.assign(d.part, unpack(this.level.sol[0]));
-      else return;
-    } else if (!d.ok) return this.audio.deny();
+    if (!d.ok) return this.audio.deny();
     this.remember();
     if (d.from >= 0) {
       this.parts[d.from] = d.part;
       this.selected = d.from;
     } else {
       this.parts.push(d.part);
+      // on level 1 the next thing to do is pour, so no tool buttons pop up over the new part
       this.selected = this.level.id === 1 ? -1 : this.parts.length - 1;
     }
     this.kicks[this.parts.indexOf(d.part)] = 1;
@@ -769,7 +842,7 @@ export class Game {
       if (p && this.tinkerMode) this.applyTinker({ ...p, r: rotateStep(p.t, p.r, dir) });
       return;
     }
-    if (this.mode !== 'build' || this.tutorialLock()) return;
+    if (this.mode !== 'build') return;
     if (this.drag && this.drag.moved) {
       this.drag.part.r = rotateStep(this.drag.part.t, this.drag.part.r, dir);
       this.drag.ok = canPlace(this.level, this.parts.filter((_, i) => i !== this.drag!.from), this.drag.part);
@@ -949,7 +1022,8 @@ export class Game {
     }
     this.stampSlow = Math.max(0, this.stampSlow - dt);
     if (this.mode === 'run' && m?.over && !this.paused) {
-      if (this.endTimer < 0) this.endTimer = m.jammed ? 2.1 : 0.9;
+      // short either way: after a miss the player should be back at the machine quickly
+      if (this.endTimer < 0) this.endTimer = m.jammed ? 1.3 : 0.9;
       else if ((this.endTimer -= dt) <= 0) {
         this.endTimer = -1;
         this.finish();
@@ -973,6 +1047,8 @@ export class Game {
       selected: d?.moved ? -1 : this.selected,
       ghost: d?.moved ? { part: d.part, ok: d.ok, lift: 0 } : null,
       hints: this.mode === 'build' ? this.hintParts() : [],
+      zone: this.mode === 'build' ? (this.hintZone() ?? this.dropZone()) : null,
+      diag: this.mode === 'build' || this.mode === 'result' ? this.diag : null,
       grid: this.mode === 'build' && (!!d?.moved || !!this.armed),
       tinker: this.tinkerMode,
       binPunch: this.binPunch,
@@ -981,28 +1057,43 @@ export class Game {
     });
   }
 
+  /** Level 1, very first pour: the wide area under the marbles where either part works. */
+  private dropZone(): Zone | null {
+    if (this.level.id !== 1 || this.save.stars[1] || this.parts.length) return null;
+    const x = this.level.hoppers[0].x;
+    return { col: 0, row: 0, x: (x - 2) * CELL, y: 6 * CELL, w: 4 * CELL, h: 13 * CELL };
+  }
+
   private hudFrame(): void {
-    if (this.mode === 'title' || this.mode === 'result') return;
+    if (this.mode === 'title' || this.mode === 'result') {
+      this.ui.note('', '', 0);
+      return;
+    }
     const ui = this.ui;
     const m = this.machine;
     ui.stats(m ? m.elapsed : 0, this.level.time, m ? m.sorted / m.total : 0);
     ui.combo(m && !m.over && !this.tinkerMode ? m.combo : 0);
-    const hint = this.hintParts()[0];
     const building = this.mode === 'build';
-    ui.tray(this.inventory(), this.armed, building && hint && !this.drag ? partKey(hint) : '', this.lay.cell);
+    const hint = this.hints ? this.hintFocus() : null;
+    const spot = hint ? partKey(hint) : this.dropZone() ? 'ramp' : '';
+    ui.tray(this.inventory(), this.armed, building && !this.drag ? spot : '', this.lay.cell);
+    const calm = building && !this.drag?.moved && !this.paused && !this.ui.modal;
+    // the sentences step down when the hint talks about the top of the board, so they do not cover it
+    const focus = this.hints && this.hints < HINT_STAGES ? this.hintFocus() : null;
+    ui.note(calm && this.diagNote ? this.diagText : '', calm ? this.hintNote() : '', focus && zoneOf(focus).row === 0 ? this.lay.board.y + 310 * this.lay.scale : this.lay.board.y + 96 * this.lay.scale);
     ui.actions();
     const p = this.parts[this.selected];
-    if (p && !this.drag?.moved && !this.paused && (building ? !this.tutorialLock() : this.tinkerMode)) {
+    if (p && !this.drag?.moved && !this.paused && (building || this.tinkerMode)) {
       const [x, y] = this.toScreen(p.x * CELL, p.y * CELL);
       const off = 58 * this.lay.scale + 8;
       const above = p.y > 19;
       ui.tools({ x, y: above ? y - off - 46 * this.lay.u : y + off, tinker: !building, rotate: PARTS[p.t].rot !== 'none' }, this.lay.board);
     } else ui.tools(null, this.lay.board);
-    this.coach(hint);
+    this.coach();
   }
 
   /** Pointing hand and the one-line tips. */
-  private coach(hint: Part | undefined): void {
+  private coach(): void {
     const ui = this.ui;
     const b = this.lay.board;
     const cx = b.x + b.w / 2;
@@ -1021,28 +1112,30 @@ export class Game {
       ui.tip('');
       return;
     }
-    const first = this.level.id <= 2 && !this.save.stars[this.level.id];
-    if (first && hint && !this.drag && !this.armed) {
+    if (this.dropZone() && !this.drag && !this.armed) {
+      // the hand shows the gesture, not an answer: anywhere in the lit area works, with either part
       const src = document.querySelector('.item.spot')?.getBoundingClientRect();
       if (src) {
-        const [tx, ty] = this.toScreen(hint.x * CELL, hint.y * CELL);
+        const [tx, ty] = this.toScreen(this.level.hoppers[0].x * CELL, 13 * CELL);
         const k = (this.time % 2) / 2;
         const e = k < 0.2 ? 0 : k > 0.75 ? 1 : ((k - 0.2) / 0.55) ** 2 * (3 - (2 * (k - 0.2)) / 0.55);
         const sx = src.x + src.width / 2;
         const sy = src.y + src.height / 2;
         ui.hand({ x: sx + (tx - sx) * e, y: sy + (ty - sy) * e, press: k > 0.1 && k < 0.82 });
-        ui.tip(t('drag'), tx, ty - 62 * this.lay.scale);
+        ui.tip(t('dropHere'), cx, b.y + b.h * 0.72);
         return;
       }
     }
-    if (this.level.id === 1 && this.parts.length) {
+    if (this.level.id === 1 && this.parts.length && !this.save.stars[1]) {
       const r = document.querySelector('#pour')?.getBoundingClientRect();
       if (r) ui.hand({ x: r.x + r.width * 0.72, y: r.y + r.height * 0.45 + Math.sin(this.time * 7) * 6, press: false });
       ui.tip(t('tapPour'), cx, b.y + b.h * 0.5);
       return;
     }
     ui.hand(null);
-    if (this.armed) ui.tip(t('pickPlace'), cx, b.y + 110 * this.lay.scale);
+    // the note about the last miss or the hint sits in the same place
+    if ((this.diagNote && this.diagText) || this.hints) ui.tip('');
+    else if (this.armed) ui.tip(t('pickPlace'), cx, b.y + 110 * this.lay.scale);
     else if (this.level.id <= 4 && this.selected >= 0 && !this.drag && this.parts.length < 3) ui.tip(t('rotate'), cx, b.y + 110 * this.lay.scale);
     else if (this.level.id > 2 && !this.parts.length && this.time < this.introUntil)
       ui.tip(this.level.id === DAILY_ID ? t('daily') : tk('ch' + this.level.ch), cx, b.y + 110 * this.lay.scale);
@@ -1153,6 +1246,8 @@ export class Game {
       },
       save: () => this.save,
       hintParts: () => this.hintParts(),
+      hintStage: () => this.hints,
+      diag: () => this.diag,
       starSummary: () => this.starSummary(),
       freeTinker: () => this.freeTinker,
       runPost: () => this.runPost,

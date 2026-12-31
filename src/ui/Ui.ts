@@ -1,5 +1,6 @@
 import { clock, fmt, t } from '../core/i18n';
 import type { Game } from '../game/Game';
+import { liveStreak, nextThreeGoal, packs } from '../game/Meta';
 import { parseKey } from '../game/types';
 import { sdk } from '../sdk/CrazyGames';
 import { ICON } from './icons';
@@ -42,12 +43,15 @@ export class Ui {
         <div id="combo"></div>
         <div id="tools" class="hidden"></div>
         <div id="tip" class="hidden"></div>
+        <div id="note" class="hidden" role="status"><p id="note-loss"></p><p id="note-hint"></p></div>
         <div id="hand" class="hidden">${ICON.hand}</div>
       </div>
       <div id="titleScreen" class="hidden"></div>
       <div id="sheets"></div>`;
     this.hud = $('#hud');
     this.blocks = { topL: $('#topL'), topR: $('#topR'), tray: $('#tray'), actions: $('#actions') };
+    $('#pause').setAttribute('aria-label', t('pause'));
+    $('#mute').setAttribute('aria-label', t('sound'));
     $('#pause').onclick = () => game.pause();
     $('#mute').onclick = () => game.toggleMute();
     // a mouse click must not leave focus on a button, or Space would press it again
@@ -72,6 +76,9 @@ export class Ui {
     $('#combo').style.top = (land ? l.topR.y + l.topR.h + (small ? 8 : 20) : gap > 44 ? l.board.y - gap / 2 - 21 : l.board.y + 90 * l.scale) + 'px';
     this.trayKey = '';
     this.actKey = '';
+    const note = $('#note');
+    note.style.left = l.board.x + l.board.w / 2 + 'px';
+    note.style.width = Math.max(200, l.board.w - 24) + 'px';
     // the card width changed: fit the clock and percentage again
     this.texts.delete('#clock');
     this.texts.delete('#rateText');
@@ -89,6 +96,16 @@ export class Ui {
     // long names and long languages shrink instead of being cut
     fit($('#title b'));
     fit($('#title span'));
+  }
+
+  /** What went wrong last time (✕) and the current hint (bulb), over the top of the machine. */
+  note(loss: string, hint: string, top: number): void {
+    $('#note').classList.toggle('hidden', !loss && !hint);
+    $('#note').style.top = top + 'px';
+    for (const [sel, mark, v] of [['#note-loss', '✕ ', loss], ['#note-hint', '💡 ', hint]] as const) {
+      $(sel).classList.toggle('hidden', !v);
+      if (v) this.text(sel, mark + v);
+    }
   }
 
   stats(seconds: number, target: number, rate: number): void {
@@ -156,7 +173,7 @@ export class Ui {
     const run = g.mode === 'run';
     const s = run
       ? { run, tinkers: g.tinkers, on: g.tinkerMode, fast: g.speed, slow: g.slowReady(), over: !!g.machine?.over }
-      : { run, n: g.parts.length, undo: g.undo.length > 0, hint: g.hintAvailable(), extra: g.extraAvailable(), tut: g.tutorialLock(), ad: g.adHintOffered(), wait: g.adHintWait(), can: sdk.canReward };
+      : { run, n: g.parts.length, undo: g.undo.length > 0, hint: g.hintAvailable(), stage: g.hintStage(), extra: g.extraAvailable(), ad: g.adHintOffered(), wait: g.adHintWait(), can: sdk.canReward };
     const key = JSON.stringify(s);
     if (key === this.actKey) return;
     this.actKey = key;
@@ -171,16 +188,16 @@ export class Ui {
     };
     let main: HTMLButtonElement;
     if (!run) {
-      if (!g.tutorialLock()) {
-        add('undo', ICON.undo, t('undo'), () => g.undoLast(), { off: !g.undo.length });
-        add('clear', ICON.trash, t('clear'), () => g.clearParts(), { off: !g.parts.length });
-        if (g.hintAvailable()) add('hint', ICON.bulb, t('hint'), () => g.showHint(), { cls: 'teal' });
-        if (g.extraAvailable()) add('extra', ICON.plus, t('parts2'), () => g.offerParts(), { cls: 'green' });
-        if (g.adHintOffered()) {
-          const wait = g.adHintWait();
-          // without an ad the button looks dimmed but still answers with a note
-          add('adhint', ICON.video, t('hintAd'), () => void g.adHint(), { cls: sdk.canReward ? 'teal' : 'noad', off: wait > 0, badge: wait ? wait + 's' : 'AD' });
-        }
+      add('undo', ICON.undo, t('undo'), () => g.undoLast(), { off: !g.undo.length });
+      add('clear', ICON.trash, t('clear'), () => g.clearParts(), { off: !g.parts.length });
+      // the badge says what is left to win after taking the hint
+      const cap = '★'.repeat(g.nextHintCap());
+      if (g.hintAvailable()) add('hint', ICON.bulb, t('hintCost', { s: cap }), () => g.showHint(), { cls: 'teal', badge: cap });
+      if (g.extraAvailable()) add('extra', ICON.plus, t('parts2'), () => g.offerParts(), { cls: 'green' });
+      if (g.adHintOffered()) {
+        const wait = g.adHintWait();
+        // without an ad the button looks dimmed but still answers with a note
+        add('adhint', ICON.video, `${t('hintAd')} · ${t('hintCost', { s: cap })}`, () => void g.adHint(), { cls: sdk.canReward ? 'teal' : 'noad', off: wait > 0, badge: wait ? wait + 's' : 'AD' });
       }
       main = el(`<button class="btn hot main${g.parts.length ? ' pulse' : ''}" id="pour">${ICON.play}${t('pour')}</button>`) as HTMLButtonElement;
       main.disabled = !g.parts.length;
@@ -205,8 +222,9 @@ export class Ui {
     if (e.dataset.kind !== kind) {
       e.dataset.kind = kind;
       e.replaceChildren();
+      const names: Record<string, string> = { 'rot-ccw': t('rotLeft'), 'rot-cw': t('rotRight'), 'move-l': t('moveL'), 'move-r': t('moveR'), 'move-u': t('moveU'), 'move-d': t('moveD'), remove: t('remove') };
       const add = (id: string, icon: string, cls: string, fn: () => void): void => {
-        const b = el(`<button class="btn ${cls}" id="${id}" aria-label="${id}">${icon}</button>`);
+        const b = el(`<button class="btn ${cls}" id="${id}" aria-label="${names[id]}">${icon}</button>`);
         b.onclick = fn;
         e.append(b);
       };
@@ -281,6 +299,7 @@ export class Ui {
     if (!show) return;
     e.innerHTML = `<div class="logo"><b>MARBLEWORKS</b><span>${t('tagline')}</span></div><button class="btn hot pulse" id="build">${t('build')}</button><div id="corner"></div>`;
     $('#build').onclick = () => this.game.startNext();
+    if (menu) this.goals(e, daily);
     const c = $('#corner');
     const add = (id: string, icon: string, label: string, fn: () => void): void => {
       const b = el(`<button class="btn" id="${id}" aria-label="${label}">${icon}${label}</button>`);
@@ -295,6 +314,31 @@ export class Ui {
     const s = el(`<button class="btn sq" id="m-settings" aria-label="${t('settings')}">${ICON.gear}</button>`);
     s.onclick = () => this.game.screens.settings();
     c.append(s);
+  }
+
+  /** Why to come back: today's puzzle, the next three-star reward and the pack in progress. */
+  private goals(title: HTMLElement, dailyOpen: boolean): void {
+    const g = this.game;
+    const save = g.save;
+    const card = el('<div id="goals" class="card"></div>');
+    const line = (id: string, text: string, fn: () => void): void => {
+      const b = el(`<button id="${id}"></button>`);
+      b.textContent = text;
+      b.onclick = fn;
+      card.append(b);
+    };
+    const done = save.daily.claimed === g.today();
+    const streak = liveStreak(save.daily, g.today(), g.yesterday());
+    line(
+      'goal-daily',
+      '☀ ' + (!dailyOpen ? t('goalDailyLock') : done ? t('goalDailyDone') : streak ? t('goalDailyStreak', { n: streak }) : t('goalDaily')),
+      () => (dailyOpen ? g.screens.daily() : g.screens.levels()),
+    );
+    const three = nextThreeGoal(save);
+    if (three) line('goal-three', t('threeGoal', { a: three.have, b: three.goal, n: three.need, c: three.coins }), () => g.screens.levels());
+    const pack = packs(save).find((p) => p.stars < p.goal);
+    if (pack) line('goal-pack', t('goalPack', { n: pack.ch, a: pack.stars, b: pack.goal }), () => g.screens.levels());
+    title.append(card);
   }
 }
 

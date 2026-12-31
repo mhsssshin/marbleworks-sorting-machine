@@ -180,6 +180,49 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 .port #actions .row:has(> :nth-child(5)) { gap: 5px; }
 .port #actions .row:has(> :nth-child(5)) .sq { width: calc(40px * var(--u)); min-width: calc(40px * var(--u)); }
 
+/* what went wrong last time, and the current hint, over the top of the machine; never in the way of a drag */
+#note { position: absolute; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; }
+#note p { margin: 0; max-width: 100%; padding: .25em .7em; border: 2px solid var(--line); border-radius: 12px; background: var(--paper); text-align: center; line-height: 1.25; font-size: calc(13px * var(--u)); box-shadow: 0 4px 10px rgba(30,12,0,.4); }
+#note-loss { color: #b91c1c; }
+#note-hint { color: #065a51; }
+
+/* failure map: picture beside the words on every screen shape */
+.why { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 0; }
+.why canvas.map { flex: none; height: min(36vh, calc(250px * var(--u))); aspect-ratio: 156 / 180; border: 3px solid #a8752c; border-radius: 12px; }
+.why > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 16em; }
+.why p { text-align: left; }
+.why .bad { color: #b91c1c; }
+.why .good { color: #15803d; }
+.why .legend { font-size: calc(11.5px * var(--u)); color: #7a5530; }
+.miss .stars { display: none; }
+.sheet.miss.wide { width: min(100%, calc(520px * var(--u))); }
+.notes p { color: #0f8f80; font-size: calc(13.5px * var(--u)); }
+.notes { display: flex; flex-direction: column; gap: 2px; }
+
+/* short screens: the result must show its last button without scrolling */
+@media (max-height: 520px) {
+  .notes { flex-direction: row; flex-wrap: wrap; justify-content: center; column-gap: 14px; }
+  #result { gap: 5px; }
+  #result .link { min-height: 26px; padding: .1em .8em; }
+  .goalbar .btn { min-height: calc(36px * var(--u)); }
+}
+
+/* level packs */
+.goalbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; font-family: var(--disp); font-size: calc(15px * var(--u)); text-align: center; }
+.packbar { position: relative; height: 10px; flex: none; border: 1.5px solid #7b5122; border-radius: 9px; background: #5b3519; overflow: hidden; }
+.packbar i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(#ffe27a, #f0a01c); }
+.packbar u { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; }
+.sheet .packgoal { margin: 3px 0 8px; }
+
+/* title: reasons to come back */
+#goals { position: absolute; left: max(12px, env(safe-area-inset-left)); bottom: max(16px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; padding: 2px 4px; max-width: min(46vw, calc(290px * var(--u))); }
+#goals button { pointer-events: auto; min-height: 30px; padding: 3px 8px; text-align: left; font-size: calc(12.5px * var(--u)); line-height: 1.2; }
+#goals button + button { border-top: 1px solid rgba(120,66,14,.3); }
+@media (max-aspect-ratio: 11/10) {
+  #goals { left: 50%; transform: translateX(-50%); bottom: calc(max(14px, env(safe-area-inset-bottom)) + 68px * var(--u)); width: max-content; max-width: 94vw; }
+  #goals button { text-align: center; }
+}
+
 /* v1.1 daily ranking + difficulty help */
 .rank { display: flex; flex-direction: column; gap: 6px; border-top: 2px dashed rgba(120, 66, 14, .35); padding-top: 8px; }
 .rank h3 { margin: 0; text-align: center; font: 400 calc(19px * var(--u)) var(--disp); }

@@ -29,10 +29,14 @@ const MOCK = `
     user: { systemInfo: { locale: 'en-US' } },
   } };`;
 
+/** A player who has poured before: a first visit skips the title and starts on level 1. */
+const RETURNING = `try { if (!localStorage.getItem('marbleworks_save_v1')) localStorage.setItem('marbleworks_save_v1', JSON.stringify({ v: 2, rev: 0, stats: { runs: 1 } })); } catch {}`;
+
 async function open(page: Page, sdk: 'offline' | 'mock' = 'offline', query = '?e2e&lang=en'): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.route(/^https?:/, (r) => (sdk === 'mock' && r.request().url().includes('crazygames-sdk-v3') ? r.fulfill({ contentType: 'text/javascript', body: MOCK }) : r.abort()));
+  await page.addInitScript(RETURNING);
   await page.goto(PAGE + query);
   await page.waitForSelector('#build');
   return errors;
@@ -99,10 +103,11 @@ test('title, level 1 by hand, pour, clear, next level', async ({ page }) => {
   await expect(page.locator('#pour')).toBeDisabled();
   await noOverlap(page);
 
-  // a careless drop near the middle still lands on the ghost
-  await dragPart(page, 'ramp', 14, 15);
+  // no ghost and no snapping onto an answer: the part stays where it was dropped, and that works
+  expect(await page.evaluate(() => (__mw as unknown as { hintParts(): unknown[] }).hintParts())).toEqual([]);
+  await dragPart(page, 'ramp', 10, 15);
   const s1 = await state(page);
-  expect(s1.parts.map((p) => [p.x, p.y, p.r])).toEqual([s1.sol[0].slice(2)]);
+  expect(s1.parts.map((p) => [p.x, p.y, p.r])).toEqual([[10, 15, 2]]);
   await page.click('#pour');
   expect((await state(page)).mode).toBe('run');
   await noOverlap(page);
@@ -519,7 +524,7 @@ test('three misses in a row on a level offer one free Tinker (no ad); a clear re
   expect(errors).toEqual([]);
 });
 
-test('HUD hint ad: one ghost part per ad, then a minute of cooldown; a note without an ad', async ({ page }) => {
+test('HUD hint ad: one hint step per ad, then a minute of cooldown; a note without an ad', async ({ page }) => {
   const errors = await open(page, 'mock');
   for (const id of [1, 0]) {
     if (id) await page.evaluate((n) => __mw.go(n), id);
@@ -551,10 +556,214 @@ test('HUD hint ad: one ghost part per ad, then a minute of cooldown; a note with
   const ghosts = () => page.evaluate(() => (__mw as unknown as { hintParts(): unknown[] }).hintParts().length);
   expect(await ghosts()).toBe(0);
   await page.click('#adhint');
-  await expect.poll(ghosts).toBe(1);
+  // step 1 is a direction only: a sentence and a lit area, no ghost part
+  await expect(page.locator('#note-hint')).toContainText('Hint 1');
+  await expect(page.locator('#note-hint')).toContainText('max ★★');
+  expect(await ghosts()).toBe(0);
   await expect(page.locator('#adhint')).toBeDisabled();
   await expect(page.locator('#adhint .badge')).toHaveText(/^\d+s$/);
   await noOverlap(page);
+  expect(errors).toEqual([]);
+});
+
+// ---------------------------------------------------------------- portal feedback: hints, failure marks, 30 s, packs
+type MwFb = Mw & { hintParts(): { x: number; y: number }[]; hintStage(): number; diag(): { missed: number } | null };
+const fb = (page: Page) => ({
+  ghosts: () => page.evaluate(() => (__mw as MwFb).hintParts()),
+  stage: () => page.evaluate(() => (__mw as MwFb).hintStage()),
+  missed: () => page.evaluate(() => (__mw as MwFb).diag()?.missed ?? 0),
+});
+const BAD_RAMP = [{ t: 'ramp', c: -1, x: 13, y: 20, r: 0 }];
+const shot = (page: Page, project: string, name: string): Promise<unknown> =>
+  process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${project}-${name}.png` }) : Promise.resolve();
+
+/** the sheet, its buttons and its text are on screen and nothing is cut sideways */
+async function sheetFits(page: Page): Promise<void> {
+  const bad = await page.evaluate(() => {
+    const out: string[] = [];
+    const sheet = document.querySelector('.sheet')!;
+    const r = sheet.getBoundingClientRect();
+    if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) out.push('sheet off screen');
+    if (sheet.scrollWidth > sheet.clientWidth + 1) out.push('sheet cut sideways');
+    sheet.querySelectorAll('.row2 > button').forEach((b) => {
+      const q = b.getBoundingClientRect();
+      if (q.top < r.top || q.bottom > r.bottom || q.bottom > innerHeight) out.push(b.id + ' needs scrolling');
+      if (b.scrollWidth > b.clientWidth + 1) out.push(b.id + ' text cut');
+    });
+    return out;
+  });
+  expect(bad).toEqual([]);
+}
+
+async function missOnce(page: Page): Promise<void> {
+  await page.evaluate((p) => __mw.setParts(p), BAD_RAMP);
+  await page.waitForTimeout(60);
+  await page.click('#pour');
+  await page.evaluate(() => __mw.advance(3000));
+  await expect(page.locator('#result')).toBeVisible({ timeout: 8000 });
+}
+
+test('first visit: straight onto level 1, 20 marbles sorted within 30 seconds, with either part', async ({ page }, info) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.route(/^https?:/, (r) => r.abort());
+  const t0 = Date.now();
+  await page.goto(PAGE + '?e2e&lang=en');
+  await page.waitForSelector('[data-part=ramp]');
+  expect(Date.now() - t0, 'something to drag within 5 s').toBeLessThan(5000);
+  expect([(await state(page)).mode, (await state(page)).level]).toEqual(['build', 1]);
+  await expect(page.locator('[data-part=funnel]')).toBeVisible();
+  await expect(page.locator('#hand')).toBeVisible();
+  await noOverlap(page);
+  await shot(page, info.project.name, 'level1');
+  await dragPart(page, 'ramp', 9, 11);
+  await page.click('#pour');
+  // real time, no test stepping
+  await expect.poll(async () => (await state(page)).sorted, { timeout: 25000 }).toBeGreaterThanOrEqual(20);
+  const seconds = (Date.now() - t0) / 1000;
+  info.annotations.push({ type: 'first-20-marbles', description: seconds.toFixed(1) + ' s from navigation' });
+  console.log(`[${info.project.name}] 20 marbles sorted ${seconds.toFixed(1)} s after navigation`);
+  expect(seconds).toBeLessThan(30);
+  await expect(page.locator('#result')).toBeVisible({ timeout: 20000 });
+  expect((await state(page)).stars).toBe(3);
+
+  // the other choice: the funnel
+  await page.click('#retry');
+  await page.click('#clear');
+  await dragPart(page, 'funnel', 9, 10);
+  await page.click('#pour');
+  await page.evaluate(() => __mw.advance(3000));
+  await expect(page.locator('#result')).toBeVisible();
+  expect((await state(page)).stars).toBe(3);
+  expect(errors).toEqual([]);
+});
+
+test('a miss shows where it went wrong and one tap returns to the same machine', async ({ page }, info) => {
+  const errors = await open(page);
+  await page.evaluate(() => __mw.go(5));
+  await missOnce(page);
+  await expect(page.locator('#why-text')).toContainText('marbles');
+  await expect(page.locator('#why .good')).toContainText('right box');
+  await expect(page.locator('#why .legend')).toContainText('✕ lost');
+  // the map really has the error colour on it
+  const red = await page.locator('#why canvas').evaluate((c: HTMLCanvasElement) => {
+    const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 220) < 8 && Math.abs(d[i + 1] - 38) < 8 && Math.abs(d[i + 2] - 38) < 8) n++;
+    return n;
+  });
+  expect(red).toBeGreaterThan(100);
+  await expect(page.locator('#retry')).toContainText('FIX MACHINE');
+  await sheetFits(page);
+  await shot(page, info.project.name, 'miss');
+
+  await page.click('#retry');
+  const s = await state(page);
+  expect([s.mode, s.parts.length]).toEqual(['build', 1]);
+  expect(await fb(page).missed()).toBeGreaterThan(0);
+  await expect(page.locator('#note-loss')).toContainText('✕');
+  const note = (await page.locator('#note-loss').boundingBox())!;
+  expect(note.x).toBeGreaterThanOrEqual(0);
+  expect(note.x + note.width).toBeLessThanOrEqual(page.viewportSize()!.width + 0.5);
+  await shot(page, info.project.name, 'fixing');
+  // the sentence goes away once the player starts fixing
+  await dragPart(page, 'funnel', 8, 8);
+  await expect(page.locator('#note-loss')).toBeHidden();
+  await noOverlap(page);
+  await page.click('#pour');
+  expect(await fb(page).missed()).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('hints come in three steps and lower the stars; leaving the level does not reset them', async ({ page }, info) => {
+  const errors = await open(page);
+  await page.evaluate(() => __mw.go(5));
+  await expect(page.locator('#hint')).toHaveCount(0);
+  await missOnce(page);
+  await page.click('#retry');
+  await expect(page.locator('#hint .badge')).toHaveText('★★');
+  await page.click('#hint');
+  expect([await fb(page).stage(), (await fb(page).ghosts()).length]).toEqual([1, 0]);
+  await expect(page.locator('#note-hint')).toContainText('Hint 1: a');
+  // one free step per miss
+  await expect(page.locator('#hint')).toHaveCount(0);
+  await noOverlap(page);
+  await shot(page, info.project.name, 'hint1');
+
+  await missOnce(page);
+  await page.click('#retry');
+  await page.click('#hint');
+  const [rough, sol] = [await fb(page).ghosts(), (await state(page)).sol];
+  expect([await fb(page).stage(), rough.length]).toEqual([2, 1]);
+  expect(sol.map((q) => q[2] + ',' + q[3])).not.toContain(rough[0].x + ',' + rough[0].y);
+  await expect(page.locator('#hint')).toHaveCount(0);
+  await shot(page, info.project.name, 'hint2');
+
+  await missOnce(page);
+  await page.click('#retry');
+  await page.click('#hint');
+  await page.evaluate(() => __mw.setParts([]));
+  await page.waitForTimeout(60);
+  expect((await fb(page).ghosts()).length).toBe(sol.length);
+  await shot(page, info.project.name, 'hint3');
+
+  // leave and come back: the steps are still used
+  await page.reload();
+  await page.waitForSelector('#build');
+  await page.evaluate(() => __mw.go(5));
+  expect(await fb(page).stage()).toBe(3);
+  await page.evaluate(() => __mw.solve());
+  await page.waitForTimeout(60);
+  await page.click('#pour');
+  await page.evaluate(() => __mw.advance(5000));
+  await expect(page.locator('#result')).toBeVisible();
+  expect((await state(page)).stars).toBe(1);
+  await expect(page.locator('#notes')).toContainText('Hint used: max\u00a0★');
+  await sheetFits(page);
+  // nothing below the fold, the blueprint link included
+  expect(await page.locator('#result').evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
+  await shot(page, info.project.name, 'capped');
+  // the next level is open, and a later visit to this one starts clean
+  await page.click('#next');
+  expect((await state(page)).level).toBe(6);
+  await page.evaluate(() => __mw.go(5));
+  expect(await fb(page).stage()).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('title goals, level packs and three-star rewards', async ({ page }, info) => {
+  const errors = await open(page);
+  await page.evaluate(() => {
+    const s = __mw.save();
+    for (let i = 1; i <= 8; i++) s.stars[i] = 3;
+    s.stars[9] = 2;
+    __mw.go(10);
+  });
+  await page.click('#pause');
+  await page.click('#p-menu');
+  await expect(page.locator('#goal-daily')).toContainText("Today's puzzle");
+  await expect(page.locator('#goal-three')).toContainText('2 more');
+  await expect(page.locator('#goal-pack')).toContainText('Pack 2');
+  const goals = (await page.locator('#goals').boundingBox())!;
+  for (const other of ['#build', '#corner .btn >> nth=0', '#m-settings', '.logo']) {
+    const o = (await page.locator(other).boundingBox())!;
+    expect(goals.x < o.x + o.width - 1 && o.x < goals.x + goals.width - 1 && goals.y < o.y + o.height - 1 && o.y < goals.y + goals.height - 1, 'goals overlap ' + other).toBe(false);
+  }
+  expect(goals.x >= 0 && goals.x + goals.width <= page.viewportSize()!.width).toBe(true);
+  await shot(page, info.project.name, 'title');
+
+  await page.click('#goal-three');
+  await expect(page.locator('#levelSheet .packbar')).toHaveCount(5);
+  await expect(page.locator('#levelSheet')).toContainText('All cleared');
+  await expect(page.locator('#three')).toContainText('2 more for +150');
+  await expect(page.locator('#three')).toBeInViewport();
+  await expect(page.locator('#lv-daily')).toBeInViewport();
+  // progress from before this version is paid once: pack cleared, star goal, five three-star levels
+  expect(await page.evaluate(() => __mw.save().coins)).toBe(650);
+  await sheetFits(page);
+  await shot(page, info.project.name, 'levels');
+  await page.click('#lv-daily');
+  await expect(page.locator('#d-play')).toBeVisible();
   expect(errors).toEqual([]);
 });
 

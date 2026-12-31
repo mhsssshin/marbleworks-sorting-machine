@@ -11,5 +11,5 @@ export default defineConfig({
   workers: 2,
   reporter: 'list',
   use: { browserName: 'chromium', contextOptions: { reducedMotion: 'reduce' }, screenshot: 'only-on-failure' },
-  projects: [view('desktop', 1280, 720, false), view('crazygames-frame', 821, 462, false), view('phone-portrait', 390, 844, true), view('phone-landscape', 844, 390, true), view('phone-small', 360, 640, true)],
+  projects: [view('desktop', 1280, 720, false), view('crazygames-frame', 821, 462, false), view('crazygames-desktop', 907, 510, false),view('phone-portrait', 390, 844, true), view('phone-landscape', 844, 390, true), view('phone-small', 360, 640, true)],
 });

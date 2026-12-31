@@ -34,7 +34,8 @@ async function run(label, query, offline) {
   page.on('request', (r) => { if (/^https?:/.test(r.url()) && !r.url().includes('crazygames-sdk-v3')) reqs.push(r.method() + ' ' + r.url()); });
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(pathToFileURL(file).href + query);
-  await page.waitForSelector('#build');
+  // a first visit starts on level 1 (part tray), later ones on the title
+  await page.waitForSelector('#build, #tray .item');
   // the daily sheet with its ranking box, a daily run and its result screen
   await page.evaluate(() => window.__mw.openDaily());
   await page.waitForSelector('#rankBox');

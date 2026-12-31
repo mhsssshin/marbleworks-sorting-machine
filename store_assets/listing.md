@@ -33,12 +33,12 @@ All art is our own 3D-modelled brass-and-wood workshop, baked into the game; eve
 
 ## Controls
 **Mouse / keyboard**
-- Place a part: drag it from the tray onto the board
+- Place a part: tap it in the tray to place it at once, or drag it onto the board
 - Turn the selected part: click it, `R` / `Q`, or the mouse wheel; remove: `Del`; undo: `Z`
 - Pour: `Space` or the POUR button. Tinker: `T`. Double speed: `F`. Pause: `P` / `Esc`. Mute: `M`
 
 **Touch**
-- Drag a part from the tray; tap a selected part to turn it; two fingers to rotate; the toolbar buttons undo, delete and duplicate
+- Tap a part in the tray to place it at once, or drag it; tap a selected part to turn it; two fingers to rotate; the toolbar buttons undo, delete and duplicate
 - POUR / TINKER / speed are the big buttons at the bottom right
 
 ## Tags (suggested)

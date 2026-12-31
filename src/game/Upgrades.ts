@@ -1,4 +1,6 @@
 import { SaveData } from '../core/Save';
+import { PARTS } from './Parts';
+import { LevelDef, parseKey } from './types';
 
 export type UpgradeId = 'hopper' | 'tinker' | 'locker' | 'magnet' | 'slow' | 'rack';
 
@@ -32,9 +34,21 @@ export const gallerySlots = (s: SaveData): number => [1, 3, 6, 10][lvl(s, 'rack'
 export const slowSeconds = (s: SaveData): number => [0, 3, 4, 5][lvl(s, 'slow')];
 export const SLOW_COOLDOWN = 45;
 
-/** Extra parts from the locker, alternating useful types. */
-export function lockerParts(s: SaveData): string[] {
-  return ['ramp', 'chute', 'ramp', 'funnel', 'ramp', 'bumper'].slice(0, lvl(s, 'locker'));
+/**
+ * Extra parts from the locker, alternating useful types. A locker part only
+ * reaches the tray when this level actually uses that part (it is in the
+ * level's inventory and already unlocked); otherwise it arrives as a ramp
+ * (or the level's first part), so the +1 is kept without offering a funnel,
+ * chute or bumper on a stage that cannot use one.
+ */
+export function lockerParts(s: SaveData, level?: LevelDef): string[] {
+  const extra = ['ramp', 'chute', 'ramp', 'funnel', 'ramp', 'bumper'].slice(0, lvl(s, 'locker'));
+  if (!level) return extra;
+  const keys = Object.keys(level.parts);
+  const fallback = keys.includes('ramp') ? 'ramp' : keys[0];
+  return extra
+    .map((k) => (keys.includes(k) && (level.id === 0 || PARTS[parseKey(k).t].unlock <= level.id) ? k : fallback))
+    .filter((k): k is string => !!k);
 }
 
 export const RANKS = [0, 12, 36, 72, 120] as const;

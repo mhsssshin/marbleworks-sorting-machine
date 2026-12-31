@@ -331,7 +331,7 @@ export class Ui {
     const streak = liveStreak(save.daily, g.today(), g.yesterday());
     line(
       'goal-daily',
-      '☀ ' + (!dailyOpen ? t('goalDailyLock') : done ? t('goalDailyDone') : streak ? t('goalDailyStreak', { n: streak }) : t('goalDaily')),
+      '☀ ' + (!dailyOpen ? t('goalDailyLock') : done ? t('goalDailyDone', { n: streak }) : streak ? t('goalDailyStreak', { n: streak }) : t('goalDaily')),
       () => (dailyOpen ? g.screens.daily() : g.screens.levels()),
     );
     const three = nextThreeGoal(save);

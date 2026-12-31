@@ -7,13 +7,16 @@ import { loadArt, publishCss } from './render/Art';
 import { sdk } from './sdk/CrazyGames';
 
 async function boot(): Promise<void> {
-  await sdk.init();
-  sdk.loadingStart();
+  // SDK init (up to its 2.5s timeout) runs beside art/font loading, not before it:
+  // on a slow portal connection the serial order added the whole init to first play.
+  const sdkReady = sdk.init().then(() => sdk.loadingStart());
   const params = new URLSearchParams(location.search);
-  setLocale(params.get('lang') ?? sdk.locale);
   const store = new SaveStore(sdk, safeLocalStorage());
   await Promise.all([
-    store.load(),
+    sdkReady.then(() => {
+      setLocale(params.get('lang') ?? sdk.locale);
+      return store.load();
+    }),
     loadArt(),
     // canvas text needs the fonts up front; they are inlined, so this takes a few milliseconds
     Promise.race([

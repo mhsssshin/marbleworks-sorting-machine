@@ -172,10 +172,8 @@ test('build tools: place, turn, undo, delete, tap-to-place', async ({ page }) =>
   expect((await state(page)).parts[0].r).toBe((r + 1) % 24);
   await page.click('#undo');
   expect((await state(page)).parts[0].r).toBe(r);
-  // tap a tray item, then tap the board
+  // one tap on a tray item places the part, no second tap on the board
   await page.click('[data-part=ramp]');
-  const p = await page.evaluate(() => __mw.toScreen(5 * 24, 18 * 24));
-  await page.mouse.click(p[0], p[1]);
   expect((await state(page)).parts).toHaveLength(2);
   await page.click('#remove');
   expect((await state(page)).parts).toHaveLength(1);
@@ -626,6 +624,10 @@ test('first visit: straight onto level 1, 20 marbles sorted within 30 seconds, w
   expect(seconds).toBeLessThan(30);
   await expect(page.locator('#result')).toBeVisible({ timeout: 20000 });
   expect((await state(page)).stars).toBe(3);
+  // first clear plants the return reasons the title card cannot show on this path
+  await expect(page.locator('#notes')).toContainText('Pack 1');
+  await expect(page.locator('#notes')).toContainText('Daily puzzle: clear level 8');
+  await sheetFits(page);
 
   // the other choice: the funnel
   await page.click('#retry');

@@ -58,6 +58,11 @@ export class Screens {
       o.cap < 3 && win ? t('hintCap', { s: '★'.repeat(o.cap) }) : '',
       ...o.rewards.map((x) => t(x.kind === 'packClear' ? 'rewardPackClear' : x.kind === 'packStars' ? 'rewardPackStars' : 'rewardThree', { n: x.n, c: x.coins })),
       win && o.nextThree ? t('threeGoal', { a: o.nextThree.have, b: o.nextThree.goal, n: o.nextThree.need, c: o.nextThree.coins }) : '',
+      // first clear: plant the two return reasons (pack progress, daily unlock) while
+      // motivation is highest; the title goals card is not on the first-session path
+      ...(win && g.level.id === 1
+        ? [t('goalPack', { n: 1, a: packs(g.save)[0].stars, b: packs(g.save)[0].goal }), '☀ ' + t('goalDailyLock')]
+        : []),
     ].filter(Boolean);
     const s = this.sheet(`
       <h2>${title}</h2>${starRow(r.stars)}

@@ -37,6 +37,8 @@ interface Drag {
   touch: boolean;
   /** tapped part was already selected: a tap then turns it */
   again: boolean;
+  /** placed by this very gesture (one tap on the tray): dragging it back to the tray cancels it */
+  fresh?: boolean;
 }
 
 export const PARTS_PRICE = 150;
@@ -440,8 +442,11 @@ export class Game {
 
   inventory(): { key: string; left: number }[] {
     const inv: Record<string, number> = { ...this.level.parts };
-    if (this.level.id > 1) for (const k of lockerParts(this.save)) inv[k] = (inv[k] ?? 0) + 1;
-    if (this.bonusRamps) inv.ramp = (inv.ramp ?? 0) + this.bonusRamps;
+    if (this.level.id > 1) for (const k of lockerParts(this.save, this.level)) inv[k] = (inv[k] ?? 0) + 1;
+    if (this.bonusRamps) {
+      const k = 'ramp' in inv ? 'ramp' : Object.keys(inv)[0];
+      if (k) inv[k] += this.bonusRamps;
+    }
     for (const p of this.parts) inv[partKey(p)]--;
     if (this.drag && this.drag.from < 0) inv[this.drag.key]--;
     return Object.keys(inv).map((key) => ({ key, left: Math.max(0, inv[key]) }));
@@ -655,15 +660,53 @@ export class Game {
     return { ...k, x: 13, y: 12, r };
   }
 
+  /** Nearest legal cell to the middle of the board, for one-tap placement. */
+  private freeSpot(key: string): Part | null {
+    const base = this.newPart(key);
+    const ax = this.level.id === 1 ? this.level.hoppers[0].x : 13;
+    const ay = this.level.id === 1 ? 13 : 12;
+    let best: Part | null = null;
+    let bd = Infinity;
+    for (let y = 4; y <= 25; y++)
+      for (let x = 1; x <= 25; x++) {
+        const d = (x - ax) ** 2 + (y - ay) ** 2;
+        if (d >= bd) continue;
+        const p = { ...base, x, y };
+        if (canPlace(this.level, this.parts, p)) {
+          best = p;
+          bd = d;
+        }
+      }
+    return best;
+  }
+
   grabFromTray(key: string, e: PointerEvent): void {
     if (this.mode !== 'build' || this.ui.modal) return;
     if (this.leftOf(key) <= 0) return this.audio.deny();
-    this.selected = -1;
     this.armed = '';
-    this.audio.pick();
+    const spot = this.freeSpot(key);
+    if (!spot) {
+      // nowhere legal to put it right now: fall back to tap-the-board placement
+      this.selected = -1;
+      this.audio.pick();
+      this.drag = {
+        key, from: -1, part: this.newPart(key), pointer: e.pointerId, startX: e.clientX, startY: e.clientY,
+        moved: false, ok: false, touch: e.pointerType !== 'mouse', again: false,
+      };
+      return;
+    }
+    // one tap/click places the part; keeping the finger down and dragging moves it in the same gesture
+    this.remember();
+    this.parts.push(spot);
+    const at = this.parts.length - 1;
+    // on level 1 the next thing to do is pour, so no tool buttons pop up over the new part
+    this.selected = this.level.id === 1 ? -1 : at;
+    this.kicks[at] = 1;
+    this.audio.place();
+    this.renderer.fx.dust(spot.x * CELL, spot.y * CELL + 8, 6);
     this.drag = {
-      key, from: -1, part: this.newPart(key), pointer: e.pointerId, startX: e.clientX, startY: e.clientY,
-      moved: false, ok: false, touch: e.pointerType !== 'mouse', again: false,
+      key, from: at, part: { ...spot }, pointer: e.pointerId, startX: e.clientX, startY: e.clientY,
+      moved: false, ok: true, touch: e.pointerType !== 'mouse', again: false, fresh: true,
     };
   }
 
@@ -817,8 +860,14 @@ export class Game {
     if (!d.ok && d.from >= 0) {
       const [, wy] = this.toWorld(e.clientX, e.clientY);
       const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('#tray');
-      if (over || wy > BOARD_H + 30) this.removeSelected();
-      else this.audio.deny();
+      if (over || wy > BOARD_H + 30) {
+        if (d.fresh) {
+          // dragged straight back to the tray: cancel the one-tap placement
+          this.parts.splice(d.from, 1);
+          this.selected = -1;
+          this.audio.pick();
+        } else this.removeSelected();
+      } else this.audio.deny();
       return;
     }
     if (!d.ok) return this.audio.deny();
@@ -1135,6 +1184,8 @@ export class Game {
     ui.hand(null);
     // the note about the last miss or the hint sits in the same place
     if ((this.diagNote && this.diagText) || this.hints) ui.tip('');
+    else if (this.level.id === 2 && !this.parts.length && !this.save.stars[2])
+      ui.tip(t('twoBins'), cx, b.y + 110 * this.lay.scale);
     else if (this.armed) ui.tip(t('pickPlace'), cx, b.y + 110 * this.lay.scale);
     else if (this.level.id <= 4 && this.selected >= 0 && !this.drag && this.parts.length < 3) ui.tip(t('rotate'), cx, b.y + 110 * this.lay.scale);
     else if (this.level.id > 2 && !this.parts.length && this.time < this.introUntil)
